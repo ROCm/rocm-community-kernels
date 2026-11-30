@@ -273,3 +273,53 @@ def test_commands_never_get_a_token(monkeypatch):
     )
     assert env["HF_HUB_OFFLINE"] == "1" and env["KERNELS_CACHE"] == "/tmp/hub"
     assert "HF_HUB_OFFLINE" not in kernel_ci.env_for(False)
+
+
+def test_validate_checks_the_version_against_a_base(tmp_path, monkeypatch):
+    """--api-base (Kernel CI passes the PR's base): a public API change without the
+    version bump AGENTS.md asks for fails validate; without --api-base, no check."""
+    import subprocess
+
+    def git(*a):
+        subprocess.run(
+            ["git", "-C", str(tmp_path), *a], check=True, capture_output=True
+        )
+
+    k = tmp_path / "demo"
+    pkg = k / "torch-ext" / "demo"
+    pkg.mkdir(parents=True)
+    (k / "build.toml").write_text(
+        '[general]\nname = "demo"\nversion = 1\nbackends = ["rocm"]\n\n'
+        '[general.hub]\nrepo-id = "rocm-community/demo"\n\n'
+        '[torch-noarch]\nrocm_archs = ["gfx950"]\n'
+    )
+    (pkg / "__init__.py").write_text(
+        'def scale(x, factor):\n    return x\n\n__all__ = ["scale"]\n'
+    )
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "ci@example.com")
+    git("config", "user.name", "ci")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    (pkg / "__init__.py").write_text(
+        'def scale(x):\n    return x\n\n__all__ = ["scale"]\n'
+    )
+
+    def validate(api_base):
+        args = SimpleNamespace(hf_rules_only=True, require_backend="rocm")
+        args.no_check_config, args.api_base = True, api_base
+        ctx = SimpleNamespace(args=args, env={"nix": False}, dry_run=False)
+        out = tmp_path / "out" / str(api_base)
+        out.mkdir(parents=True, exist_ok=True)
+        return kernel_ci.stage_validate(
+            ctx, kernel_ci.KernelRun({"path": "demo"}, k, out)
+        )
+
+    assert "version-bump" not in validate(None).message
+    res = validate("main")
+    assert res.status == "fail" and "version-bump" in res.message
+    assert any(f["code"] == "version-bump" for f in res.details["findings"])
+    (k / "build.toml").write_text(
+        (k / "build.toml").read_text().replace("version = 1", "version = 2")
+    )
+    assert "version-bump" not in validate("main").message

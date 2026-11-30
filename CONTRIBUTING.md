@@ -61,6 +61,7 @@ building kernels with kernel-builder.
    ```bash
    python3 scripts/check_wrapping.py --community <kernel>
    python3 scripts/kernel_maintainers.py check
+   python3 scripts/kernel_api.py check <kernel> --base origin/main   # version bump
    # with Nix and an AMD GPU: build one variant and run the kernels_ci tests
    python3 scripts/kernel_ci.py run --kernel <kernel> --ci
    ```
@@ -108,7 +109,8 @@ staging (<kernel>)" check and a comment. You don't need to do anything, and your
 doesn't wait for it to show green.
 
 Bump `version` in `build.toml` for any change to the public API, additions included
-([AGENTS.md](AGENTS.md#kernel-versions)).
+([AGENTS.md](AGENTS.md#kernel-versions)). Kernel CI checks this against the base branch;
+check it locally with `python3 scripts/kernel_api.py check <kernel> --base origin/main`.
 
 ## Publishing
 

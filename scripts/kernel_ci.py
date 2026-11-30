@@ -40,6 +40,7 @@ REPO_ROOT = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
 import check_wrapping  # noqa: E402
+import kernel_api  # noqa: E402
 
 STAGES = ["validate", "build", "test"]
 # The kernel-builder CLI pinned by the repository's flake.lock, not whatever is on the
@@ -367,6 +368,9 @@ def stage_validate(ctx, kr: KernelRun) -> StageResult:
         == "community",
         require_backend=ctx.args.require_backend or None,
     )
+    # AGENTS.md's version rule against the base branch (pull requests: --api-base).
+    if getattr(ctx.args, "api_base", None):
+        findings += kernel_api.check_against_base(kr.kernel_dir, ctx.args.api_base)
     kr.info = info
     (kr.out / "findings.json").write_text(
         json.dumps([asdict(f) for f in findings], indent=2) + "\n"
@@ -796,6 +800,11 @@ def add_run_args(r: argparse.ArgumentParser, all_stages: list[str]) -> None:
         "--gpu-arch",
         help="the GPU this run is for (e.g. gfx950): the test stage needs it present; "
         "the workflows pass the GPU each job was routed to",
+    )
+    r.add_argument(
+        "--api-base",
+        help="git ref to compare each kernel's public API with: a change without the "
+        "version bump AGENTS.md asks for fails validate (Kernel CI passes the PR's base)",
     )
     r.add_argument(
         "--fail-on-skip",
