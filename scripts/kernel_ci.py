@@ -4,10 +4,11 @@
   validate   check it is wrapped correctly for Hugging Face's kernel-builder
              (scripts/check_wrapping.py, with the community rules unless
              --hf-rules-only), then kernel-builder check-config
-  build      nix build .#backendBundle.<backend> (every variant), or with --ci one
-             variant: for ROCm the newest Torch with the CI test's ROCm 7.1
-             (.#redistributable.<variant>), whose toolchain is in the binary cache;
-             then kernel-builder check-abi on that build
+  build      for ROCm, only variants built with the CI test's ROCm 7.1, each as
+             .#redistributable.<variant>: every one whose toolchain is in the
+             binary cache, or with --ci the newest one (other backends:
+             .#backendBundle / .#backendCi); then kernel-builder check-abi on that
+             build
   test       nix build the ci-test of the newest Torch with ROCm 7.1
              (.#ciTests.<variant>; --ci-test-rocm) and run it on the AMD GPU
              (pytest -m kernels_ci)
@@ -229,28 +230,12 @@ def pick_ci_test(variants: list[str], rocm: str) -> str | None:
 def pick_ci_build(variants: list[str], rocm: str) -> str | None:
     """The build variant with the newest Torch (or stable ABI) built against ROCm
     `rocm`, e.g. torch213-rocm71-x86_64-linux or torch-stable-abi210-rocm71-..."""
-    tag = f"-rocm{rocm.replace('.', '')}-"
-    version = re.compile(r"torch(?:-stable-abi)?(\d)(\d+)-")
-
-    def key(v: str) -> tuple[int, int]:
-        m = version.match(v)
-        return (int(m[1]), int(m[2]))
-
-    found = [v for v in variants if tag in v and version.match(v)]
-    return max(found, key=key, default=None)
+    found = rocm_variants(variants, rocm)
+    return found[-1] if found else None
 
 
-def ci_build_attr(ctx, kr: KernelRun, log: Path, backend: str) -> str:
-    """The --ci build for `backend`. For ROCm: the newest variant built with the CI
-    test's ROCm (`.#redistributable.<variant>`), whose toolchain is in the binary
-    cache. Kernel-builder's own `.#backendCi` is its first ROCm variant, ROCm 7.14 at
-    torch-2.15.0-final, whose toolchain isn't: it would build LLVM from source."""
-    rocm = getattr(ctx.args, "ci_test_rocm", CI_TEST_ROCM)
-    fallback = f".#backendCi.{backend}"
-    if backend != "rocm" or not rocm:
-        return fallback
-    if ctx.dry_run:
-        return f".#redistributable.<newest variant with ROCm {rocm}>"
+def _variants(ctx, kr: KernelRun, log: Path) -> list[str]:
+    """The kernel's build variants (`.#variants`), or [] if Nix can't list them."""
     cmd = ["nix", "eval", "--json", ".#variants"]
     r = subprocess.run(
         cmd, cwd=kr.kernel_dir, env=env_for(True), capture_output=True, text=True
@@ -259,18 +244,72 @@ def ci_build_attr(ctx, kr: KernelRun, log: Path, backend: str) -> str:
         f.write(f"$ (cd {shlex.quote(str(kr.kernel_dir))} && {shlex.join(cmd)})\n")
         f.write(r.stderr + r.stdout)
     try:
-        variant = (
-            pick_ci_build(json.loads(r.stdout), rocm) if r.returncode == 0 else None
-        )
+        return json.loads(r.stdout) if r.returncode == 0 else []
     except ValueError:
-        variant = None
-    if variant:
-        return f".#redistributable.{variant}"
-    print(
-        f"    WARNING no build variant with ROCm {rocm}; using {fallback}",
-        flush=True,
-    )
-    return fallback
+        return []
+
+
+def rocm_variants(variants: list[str], rocm: str) -> list[str]:
+    """The variants built against ROCm `rocm`, oldest Torch first."""
+    tag = f"-rocm{rocm.replace('.', '')}-"
+    version = re.compile(r"torch(?:-stable-abi)?(\d)(\d+)-")
+
+    def key(v: str) -> tuple[int, int]:
+        m = version.match(v)
+        return (int(m[1]), int(m[2]))
+
+    return sorted((v for v in variants if tag in v and version.match(v)), key=key)
+
+
+def build_attrs(ctx, kr: KernelRun, log: Path, backend: str) -> list[str]:
+    """What to build for `backend`. For ROCm, only variants built with the CI
+    test's ROCm (--ci-test-rocm, 7.1), each as `.#redistributable.<variant>`: with
+    --ci the newest one, else every one whose toolchain is in the binary cache.
+    Kernel-builder's own `.#backendCi` / `.#backendBundle` include ROCm 7.14 at
+    torch-2.15.0-final, whose toolchain isn't cached: Nix would build LLVM and ROCm
+    from source (100+ GB, hours)."""
+    rocm = getattr(ctx.args, "ci_test_rocm", CI_TEST_ROCM)
+    fallback = [
+        f".#backendCi.{backend}" if ctx.args.ci else f".#backendBundle.{backend}"
+    ]
+    if backend != "rocm" or not rocm:
+        return fallback
+    if ctx.dry_run:
+        which = "newest variant" if ctx.args.ci else "each cached variant"
+        return [f".#redistributable.<{which} with ROCm {rocm}>"]
+    found = rocm_variants(_variants(ctx, kr, log), rocm)
+    if not found:
+        print(
+            f"    WARNING no build variant with ROCm {rocm}; using {fallback[0]}",
+            flush=True,
+        )
+        return fallback
+    if ctx.args.ci:
+        return [f".#redistributable.{found[-1]}"]
+    cached = []
+    for v in found:
+        if toolchain_builds(ctx, f".#redistributable.{v}", kr, log):
+            print(
+                f"    skipping {v}: its toolchain isn't in the binary cache", flush=True
+            )
+        else:
+            cached.append(v)
+    if not cached:
+        print(
+            f"    WARNING no ROCm {rocm} variant has its toolchain in the binary "
+            "cache; building them all",
+            flush=True,
+        )
+        cached = found
+    return [f".#redistributable.{v}" for v in cached]
+
+
+def ci_build_attr(ctx, kr: KernelRun, log: Path, backend: str) -> str:
+    """The --ci build for `backend` (build_attrs with --ci)."""
+    args = argparse.Namespace(**{**vars(ctx.args), "ci": True})
+    return build_attrs(
+        argparse.Namespace(**{**vars(ctx), "args": args}), kr, log, backend
+    )[0]
 
 
 def ci_test_attr(ctx, kr: KernelRun, log: Path) -> str:
@@ -488,30 +527,36 @@ def stage_build(ctx, kr: KernelRun) -> StageResult:
     backends = kr.entry.get("backends", ["rocm"])
     log = kr.out / "build.log"
     heavy = []
+    attrs = []
     for b in backends:
-        link = kr.out / f"result-{b}"
-        attr = ci_build_attr(ctx, kr, log, b) if ctx.args.ci else f".#backendBundle.{b}"
-        heavy += toolchain_builds(ctx, attr, kr, log)
-        rc, _ = ctx.run(
-            [
-                "nix",
-                "build",
-                "-L",
-                attr,
-                "--out-link",
-                link,
-                *concurrency_args(kr.name, b),
-            ],
-            log,
-            cwd=kr.kernel_dir,
-        )
-        if rc:
-            return StageResult(
-                "fail", message=f"nix build {attr} failed (see build.log)"
+        for i, attr in enumerate(build_attrs(ctx, kr, log, b)):
+            attrs.append(attr)
+            link = kr.out / (f"result-{b}" if i == 0 else f"result-{b}-{i}")
+            heavy += toolchain_builds(ctx, attr, kr, log)
+            rc, _ = ctx.run(
+                [
+                    "nix",
+                    "build",
+                    "-L",
+                    attr,
+                    "--out-link",
+                    link,
+                    *concurrency_args(kr.name, b),
+                ],
+                log,
+                cwd=kr.kernel_dir,
             )
-        if not ctx.dry_run:
-            shutil.copytree(link, build, symlinks=False, dirs_exist_ok=True)
-    details = {"target": "ci" if ctx.args.ci else "backendBundle", "backends": backends}
+            if rc:
+                return StageResult(
+                    "fail", message=f"nix build {attr} failed (see build.log)"
+                )
+            if not ctx.dry_run:
+                shutil.copytree(link, build, symlinks=False, dirs_exist_ok=True)
+    details = {
+        "target": "ci" if ctx.args.ci else "all",
+        "attrs": attrs,
+        "backends": backends,
+    }
     if heavy:
         details["toolchain_from_source"] = heavy
     if kr.info and kr.info.framework != "torch-noarch":

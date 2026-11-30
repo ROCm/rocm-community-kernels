@@ -12,8 +12,9 @@
 #            the hub_org input or the HUB_ORG variable, the name and version from
 #            build.toml, branch v<version> by default, and the GPUs to test on: each
 #            in the kernel's rocm-archs that CI has a runner for (ci/community.toml)
-#   build    on each of those GPUs: every ROCm variant (.#backendBundle.rocm),
-#            check-abi and the GPU tests (rocm-build-test.yml); no secrets. The
+#   build    on each of those GPUs: every ROCm 7.1 variant whose toolchain is in the
+#            binary cache (kernel_ci.py; ROCm 7.14's isn't), check-abi and the GPU
+#            tests (rocm-build-test.yml); no secrets. The
 #            first GPU's build is the one uploaded
 #   upload   waits for approval in the hf-rocm-community environment (AMD
 #            maintainers), then signs each variant's metadata.json with cosign and
@@ -131,7 +132,7 @@ jobs:
             --branch "$BRANCH" --github-output
 
   build:
-    name: Build every variant
+    name: Build the ROCm 7.1 variants
     needs: target
     permissions:
       contents: read
