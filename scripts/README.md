@@ -30,9 +30,12 @@ Runs three stages per kernel:
    `.#redistributable.<variant>`: every one whose toolchain is in the binary cache (the
    others are skipped with a warning), or with `--ci` the newest one. Kernel-builder's own
    `.#backendBundle` and `.#backendCi` include ROCm 7.14, whose toolchain isn't cached.
-   Then `kernel-builder check-abi` for compiled kernels. Memory-heavy kernels get Nix job limits from `build-concurrency.json`.
-1. **test**: builds the GPU test for the newest Torch with ROCm 7.1
-   (`.#ciTests.<variant>`, e.g. `torch213-rocm71-x86_64-linux`) and runs it on the AMD
+   It fills `build/CARD.md` (`kernel-builder fill-card`) when the build has none, as
+   kernel-builder's bundles do, so the upload has the Hub page. Then
+   `kernel-builder check-abi` for compiled kernels. Memory-heavy kernels get Nix job limits from `build-concurrency.json`.
+1. **test**: builds the GPU test for the newest Torch with ROCm 7.1 whose toolchain is in
+   the binary cache, preferring one the build made (`.#ciTests.<variant>`, e.g.
+   `torch213-rocm71-x86_64-linux`) and runs it on the AMD
    GPU, which runs the kernel's `kernels_ci` tests. Kernel-builder's own `.#ci-test`
    picks ROCm 7.14, whose toolchain isn't in Hugging Face's binary cache.
    `--ci-test-rocm` picks another ROCm version; `--ci-test-rocm ''` uses `.#ci-test`.

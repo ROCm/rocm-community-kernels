@@ -101,7 +101,8 @@ These are configured in [ci/community.toml](ci/community.toml) and described in
   Those belong to AMD's own kernels.
 - **No AITER code.** Don't vendor AITER sources, add AITER as a submodule, or submit
   AITER kernels or changes to them.
-- **Card notice.** `CARD.md` (or `README.md`) says the kernel is not supported by AMD;
+- **Card notice.** `CARD.md` says the kernel is not supported by AMD (it becomes the Hub
+  page; a `README.md` doesn't);
   start from [docs/CARD_TEMPLATE_COMMUNITY.md](docs/CARD_TEMPLATE_COMMUNITY.md).
 - **Licence.** `license` in `build.toml`, and the licence text in the kernel's
   directory.

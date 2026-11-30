@@ -12,7 +12,7 @@ hub-org = "rocm-community"
 reserved-prefixes = ["aiter"]
 reserved-orgs = ["amd", "amd-aiter"]
 
-# Every kernel's CARD.md (or README.md) must carry this notice; see
+# Every kernel's CARD.md (the Hub page) must carry this notice; see
 # docs/CARD_TEMPLATE_COMMUNITY.md.
 card-notice = "not supported by AMD"
 

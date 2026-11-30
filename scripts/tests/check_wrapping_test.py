@@ -54,7 +54,8 @@ def make_kernel(
     (k / "tests").mkdir()
     (k / "flake.nix").write_text("{}\n")
     (k / "build.toml").write_text(toml)
-    (k / "README.md").write_text("# demo\n\nThis kernel is not supported by AMD.\n")
+    (k / "README.md").write_text("# demo\n")
+    (k / "CARD.md").write_text("# demo\n\nThis kernel is not supported by AMD.\n")
     (k / "torch-ext" / "demo_kernel" / "__init__.py").write_text(init)
     (k / "torch-ext" / "torch_binding.cpp").write_text(
         binding
@@ -258,7 +259,10 @@ BREAKAGES = {
         "error",
     ),
     "tests": (lambda k: _rmtree(k / "tests"), "error"),
-    "card": (lambda k: (k / "README.md").unlink(), "warning"),
+    "card": (
+        lambda k: (k / "README.md").unlink() or (k / "CARD.md").unlink(),
+        "warning",
+    ),
     "aiter-code-submodule": (
         lambda k: (k / ".gitmodules").write_text(AITER_SUBMODULE)
         or (k / "third_party" / "aiter").mkdir(parents=True),
@@ -328,3 +332,12 @@ def test_community_kernel_without_a_card(tmp_path):
     assert "card-notice" in codes(findings, "error")
     _, findings = check_wrapping.check_kernel(k, community=False)
     assert "card-notice" not in codes(findings) and "card" in codes(findings, "warning")
+
+
+def test_community_notice_must_be_in_card_md(tmp_path):
+    """Only CARD.md becomes the Hub page: a notice in README.md alone doesn't count."""
+    k = make_kernel(tmp_path)
+    (k / "CARD.md").unlink()
+    (k / "README.md").write_text("# demo\n\nThis kernel is not supported by AMD.\n")
+    _, findings = check_wrapping.check_kernel(k, community=True)
+    assert "card-notice" in codes(findings, "error")
