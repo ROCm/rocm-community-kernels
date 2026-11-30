@@ -85,7 +85,7 @@ changing `scripts/`, `ci/community.toml` or the workflows.
 | `reserved-org`  | The repo id uses `amd` or `amd-aiter`                                              | Use the community organisation                                             |
 | `aiter-code`    | The kernel contains an AITER checkout or an AITER submodule                        | Remove it. Kernels here can't vendor AITER; AITER kernels go to ROCm/aiter |
 | `ci-arch`       | `rocm-archs` includes none of the GPUs CI has a runner for (`[ci-runners]`)        | Test on and add one of them; otherwise CI can't run the kernel's tests     |
-| `card-notice`   | `CARD.md` (or `README.md`) doesn't say the kernel is not supported by AMD          | Start from `docs/CARD_TEMPLATE_COMMUNITY.md`, which has the notice         |
+| `card-notice`   | No `CARD.md` or `README.md`, or it doesn't say the kernel is not supported by AMD  | Start from `docs/CARD_TEMPLATE_COMMUNITY.md`, which has the notice         |
 | `license-file`  | No `LICENSE` file (warning)                                                        | Add the licence text; for a port, the original project's                   |
 
 ### Version (`kernel_api.py`, and Kernel CI's validate against the PR's base)

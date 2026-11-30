@@ -452,7 +452,19 @@ def _check_community(
         None,
     )
     notice = rules["card-notice"]
-    if card and notice.lower() not in card.read_text(encoding="utf-8").lower():
+    if card is None:
+        # Without a card the notice can't be there: a community rule, not just the
+        # Hub-page warning `card`.
+        out.append(
+            Finding(
+                "error",
+                "card-notice",
+                f"no CARD.md or README.md: a community kernel needs a card that says it "
+                f"is {notice!r} (start from docs/CARD_TEMPLATE_COMMUNITY.md)",
+                str(kernel_dir),
+            )
+        )
+    elif notice.lower() not in card.read_text(encoding="utf-8").lower():
         out.append(
             Finding(
                 "error",

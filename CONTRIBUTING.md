@@ -116,8 +116,9 @@ check it locally with `python3 scripts/kernel_api.py check <kernel> --base origi
 
 Nothing is published automatically. When a kernel is ready, its maintainers ask for a
 release in an issue or on their pull request. Once it is merged, an AMD maintainer runs
-[Publish kernel](.github/workflows/publish.yml). It builds every variant on an AMD GPU
-and runs the tests, then waits for an AMD maintainer to approve the upload. After
+[Publish kernel](.github/workflows/publish.yml). It builds the kernel's ROCm 7.1
+variants (those whose toolchain is in Hugging Face's binary cache) on an AMD GPU and runs
+the tests, then waits for an AMD maintainer to approve the upload. After
 approval it signs each variant and uploads it to the Hub, to branch `v<version>`. It
 then loads the kernel back from the Hub with `get_kernel()` on a clean machine and runs
 its `kernels_ci` tests.

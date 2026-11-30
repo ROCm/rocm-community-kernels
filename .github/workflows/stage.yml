@@ -15,8 +15,9 @@
 #             kernel's build.toml from that commit, as data, with the trusted
 #             scripts/publish_target.py (runner labels come from main's
 #             ci/community.toml); sets the "Hub staging (<kernel>)" status to pending
-#   build     on each GPU, the pull request's code: every variant, check-abi and the
-#             GPU tests (rocm-build-test.yml, given the commit); no secrets
+#   build     on each GPU, the pull request's code: the ROCm 7.1 variants, as
+#             publish builds them, check-abi and the GPU tests (rocm-build-test.yml,
+#             given the commit); no secrets
 #   upload    waits for approval in the hf-staging environment, then uploads that
 #             build privately to <HUB_STAGING_ORG>/<name>, branch pr-<number>, with
 #             kernel-builder from main's flake.lock. Holds the staging write token;
@@ -173,7 +174,7 @@ jobs:
             -f target_url="$RUN_URL" > /dev/null
 
   build:
-    name: Build every variant
+    name: Build the ROCm 7.1 variants
     needs: target
     permissions:
       contents: read

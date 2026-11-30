@@ -400,4 +400,43 @@ def test_build_stage_targets(tmp_path):
         return cmd[3]
 
     assert built(True) == ".#redistributable.<newest variant with ROCm 7.1>"
-    assert built(False) == ".#backendBundle.rocm"
+    assert built(False) == ".#redistributable.<each cached variant with ROCm 7.1>"
+
+
+def test_full_build_takes_only_cached_rocm_variants(tmp_path, monkeypatch):
+    """Publish and Stage (no --ci) build every ROCm 7.1 variant whose toolchain is
+    in the binary cache, never kernel-builder's backendBundle (which has ROCm 7.14)."""
+    variants = [
+        "torch210-rocm71-x86_64-linux",
+        "torch211-rocm71-x86_64-linux",
+        "torch213-rocm71-x86_64-linux",
+        "torch215-rocm714-x86_64-linux",
+    ]
+    uncached = {".#redistributable.torch211-rocm71-x86_64-linux"}
+    monkeypatch.setattr(kernel_ci, "_variants", lambda ctx, kr, log: variants)
+    monkeypatch.setattr(
+        kernel_ci,
+        "toolchain_builds",
+        lambda ctx, attr, kr, log: ["llvm"] if attr in uncached else [],
+    )
+    ctx = SimpleNamespace(
+        args=SimpleNamespace(ci=False, ci_test_rocm="7.1"), dry_run=False
+    )
+    kr = kernel_ci.KernelRun({"path": "k"}, tmp_path, tmp_path)
+    log = tmp_path / "build.log"
+    assert kernel_ci.build_attrs(ctx, kr, log, "rocm") == [
+        ".#redistributable.torch210-rocm71-x86_64-linux",
+        ".#redistributable.torch213-rocm71-x86_64-linux",
+    ]
+    ctx.args.ci = True
+    assert kernel_ci.build_attrs(ctx, kr, log, "rocm") == [
+        ".#redistributable.torch213-rocm71-x86_64-linux"
+    ]
+    ctx.args.ci = False
+    uncached |= {
+        f".#redistributable.{v}" for v in variants
+    }  # nothing cached: build all 7.1
+    assert len(kernel_ci.build_attrs(ctx, kr, log, "rocm")) == 3
+    monkeypatch.setattr(kernel_ci, "_variants", lambda ctx, kr, log: variants[-1:])
+    assert kernel_ci.build_attrs(ctx, kr, log, "rocm") == [".#backendBundle.rocm"]
+    assert kernel_ci.build_attrs(ctx, kr, log, "cuda") == [".#backendBundle.cuda"]

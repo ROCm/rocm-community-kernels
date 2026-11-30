@@ -26,10 +26,11 @@ Runs three stages per kernel:
    kernel's own `flake.lock`. Errors say what to fix: each finding, and check-config's
    own error line when it fails, are printed in the log, listed under the summary
    table and, in GitHub Actions, posted as annotations on the file.
-1. **build**: with `--ci`, one variant: for ROCm the newest Torch with ROCm 7.1
-   (`.#redistributable.<variant>`, whose toolchain is in the binary cache; kernel-builder's
-   own `.#backendCi` is ROCm 7.14, which isn't), else `.#backendBundle.rocm` (every variant), then `kernel-builder check-abi` for compiled
-   kernels. Memory-heavy kernels get Nix job limits from `build-concurrency.json`.
+1. **build**: for ROCm, only the variants built with ROCm 7.1, each as
+   `.#redistributable.<variant>`: every one whose toolchain is in the binary cache (the
+   others are skipped with a warning), or with `--ci` the newest one. Kernel-builder's own
+   `.#backendBundle` and `.#backendCi` include ROCm 7.14, whose toolchain isn't cached.
+   Then `kernel-builder check-abi` for compiled kernels. Memory-heavy kernels get Nix job limits from `build-concurrency.json`.
 1. **test**: builds the GPU test for the newest Torch with ROCm 7.1
    (`.#ciTests.<variant>`, e.g. `torch213-rocm71-x86_64-linux`) and runs it on the AMD
    GPU, which runs the kernel's `kernels_ci` tests. Kernel-builder's own `.#ci-test`
