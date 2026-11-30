@@ -70,6 +70,12 @@ def find_config_dir(kernel_dir: Path) -> Path:
     )
 
 
+def card_path(kernel_dir: Path) -> Path:
+    """The kernel's Hub card: CARD.md next to build.toml, where kernel-builder's
+    fill-card reads it. A README.md never reaches the Hub."""
+    return find_config_dir(kernel_dir) / "CARD.md"
+
+
 def load_config(kernel_dir: Path) -> tuple[Path, dict]:
     config_dir = find_config_dir(kernel_dir)
     with open(config_dir / "build.toml", "rb") as f:
@@ -245,11 +251,12 @@ def check_kernel(
         findings += _check_namespaces(config_dir / "torch-ext")
 
     findings += _check_tests(config_dir / "tests", package)
-    if (
-        not (kernel_dir / "CARD.md").is_file()
-        and not (kernel_dir / "README.md").is_file()
-    ):
-        warn("card", "no CARD.md or README.md for the Hub page", kernel_dir)
+    if not card_path(kernel_dir).is_file():
+        warn(
+            "card",
+            "no CARD.md next to build.toml: the Hub page is made from it",
+            config_dir,
+        )
     if community:
         findings += _check_community(kernel_dir, name, repo_id, info.rocm_archs)
     return info, findings
@@ -445,16 +452,17 @@ def _check_community(
             )
     # The Hub page is made from CARD.md only (kernel-builder fill-card, then upload as
     # README.md); a README.md never reaches the Hub, so it can't carry the notice.
-    card = kernel_dir / "CARD.md"
+    card = card_path(kernel_dir)
     notice = rules["card-notice"]
     if not card.is_file():
         out.append(
             Finding(
                 "error",
                 "card-notice",
-                f"no CARD.md: the Hub page is made from it, and it must say the kernel "
-                f"is {notice!r} (start from docs/CARD_TEMPLATE_COMMUNITY.md)",
-                str(kernel_dir),
+                f"no CARD.md next to build.toml: the Hub page is made from it, and it "
+                f"must say the kernel is {notice!r} "
+                "(start from docs/CARD_TEMPLATE_COMMUNITY.md)",
+                str(card.parent),
             )
         )
     elif notice.lower() not in card.read_text(encoding="utf-8").lower():

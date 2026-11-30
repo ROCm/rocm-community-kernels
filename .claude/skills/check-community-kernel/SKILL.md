@@ -55,7 +55,7 @@ changing `scripts/`, `ci/community.toml` or the workflows.
 | `rocm-kernel`      | `rocm` is a backend of a compiled kernel, but no `[kernel.*]` has `language = "cpp-rocm"`                         | Add a `cpp-rocm` section listing the HIP sources                              |
 | `rocm-archs`       | A `cpp-rocm` section has no `rocm-archs`, or `[torch-noarch]` no `rocm_archs` (noarch: a warning in HF-only mode) | List the GPUs the kernel supports and was tested on; CI tests it on those     |
 | `noarch-archs-key` | `[torch-noarch]` uses `rocm-archs`, which kernel-builder's check-config rejects                                   | Write `rocm_archs` (underscore) in that section                               |
-| `card`             | No `CARD.md` or `README.md` (warning)                                                                             | Add `CARD.md` from `docs/CARD_TEMPLATE_COMMUNITY.md`                          |
+| `card`             | No `CARD.md` next to `build.toml` (warning; a `README.md` doesn't count)                                          | Add `CARD.md` from `docs/CARD_TEMPLATE_COMMUNITY.md`                          |
 
 ### Python package and op registration
 
@@ -85,7 +85,7 @@ changing `scripts/`, `ci/community.toml` or the workflows.
 | `reserved-org`  | The repo id uses `amd` or `amd-aiter`                                                                                                 | Use the community organisation                                             |
 | `aiter-code`    | The kernel contains an AITER checkout or an AITER submodule                                                                           | Remove it. Kernels here can't vendor AITER; AITER kernels go to ROCm/aiter |
 | `ci-arch`       | `rocm-archs` includes none of the GPUs CI has a runner for (`[ci-runners]`)                                                           | Test on and add one of them; otherwise CI can't run the kernel's tests     |
-| `card-notice`   | No `CARD.md`, or it doesn't say the kernel is not supported by AMD (a `README.md` doesn't count: only `CARD.md` becomes the Hub page) | Start from `docs/CARD_TEMPLATE_COMMUNITY.md`, which has the notice         |
+| `card-notice`   | No `CARD.md` next to `build.toml`, or it doesn't say the kernel is not supported by AMD (only `CARD.md` ever turns into the Hub page) | Start from `docs/CARD_TEMPLATE_COMMUNITY.md`, which has the notice         |
 | `license-file`  | No `LICENSE` file (warning)                                                                                                           | Add the licence text; for a port, the original project's                   |
 
 ### Version (`kernel_api.py`, and Kernel CI's validate against the PR's base)
