@@ -165,6 +165,19 @@ jobs:
         with:
           persist-credentials: false
 
+      # kernel-builder upload takes <dir>/result before <dir>/build, and the build
+      # artifact is merged into build/: committed build outputs would be uploaded
+      # instead of, or as well as, what CI built and tested.
+      - name: Refuse committed build outputs
+        env:
+          DIR: ${{ inputs.kernel }}
+        run: |
+          found=$(find "$DIR" -maxdepth 1 \( -name 'result*' -o -name build \))
+          if [ -n "$found" ]; then
+            echo "::error::Build outputs are committed in the kernel directory: $found"
+            exit 1
+          fi
+
       - name: Download build
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:

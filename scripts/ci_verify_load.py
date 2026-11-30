@@ -249,9 +249,12 @@ def main(argv: list[str] | None = None) -> int:
         if ok and args.tests is not None:
             import pytest
 
-            if args.tests_repo_id and args.tests_repo_id != args.repo_id:
-                # The tests call get_kernel(<build.toml repo id>); a publish to a test
-                # organisation lands elsewhere, so map that id to what was just loaded.
+            if args.tests_repo_id and (
+                args.tests_repo_id != args.repo_id or args.revision is not None
+            ):
+                # The tests call get_kernel(<build.toml repo id>, version=N); a publish
+                # to a test organisation lands elsewhere, and one to another branch
+                # (--revision) has no vN offline: map that id to what was just loaded.
                 if variant_dir is None:
                     raise RuntimeError(
                         f"no build variant directory above {module_file}"

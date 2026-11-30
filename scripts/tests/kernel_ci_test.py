@@ -323,3 +323,21 @@ def test_validate_checks_the_version_against_a_base(tmp_path, monkeypatch):
         (k / "build.toml").read_text().replace("version = 1", "version = 2")
     )
     assert "version-bump" not in validate("main").message
+
+
+def test_check_abi_runs_on_the_build_not_the_source(tmp_path):
+    """check-abi finds variants in <dir>/result, <dir>/build or <dir>: it must be
+    given the build kernel_ci made (out/build), not the checked-out source."""
+    calls = []
+
+    def run(cmd, log, cwd=None):
+        calls.append([str(c) for c in cmd])
+        return 0, 0.0
+
+    args = SimpleNamespace(ci=True, no_hf_cache_check=True)
+    ctx = SimpleNamespace(args=args, env={"nix": True}, dry_run=True, run=run)
+    info = KernelInfo("k", "/src/k", "/src/k", "org/k", 1, "torch", ["rocm"], "k", [])
+    kr = kernel_ci.KernelRun({"path": "k"}, tmp_path / "src", tmp_path / "out", info)
+    kernel_ci.stage_build(ctx, kr)
+    (abi,) = [c for c in calls if "check-abi" in c]
+    assert abi[-1] == str(tmp_path / "out" / "build")

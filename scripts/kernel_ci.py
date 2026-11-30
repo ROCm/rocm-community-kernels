@@ -466,9 +466,10 @@ def stage_build(ctx, kr: KernelRun) -> StageResult:
     if heavy:
         details["toolchain_from_source"] = heavy
     if kr.info and kr.info.framework != "torch-noarch":
-        rc, _ = ctx.run(
-            [*KERNEL_BUILDER, "check-abi", kr.kernel_dir], log, cwd=kr.kernel_dir
-        )
+        # On the build just made (copied to out/build), never the source directory:
+        # check-abi looks for variants in <dir>/result, <dir>/build or <dir> itself,
+        # and a checkout has none (or a stale build/ of the contributor's).
+        rc, _ = ctx.run([*KERNEL_BUILDER, "check-abi", build], log, cwd=kr.kernel_dir)
         details["check_abi"] = rc
         if rc:
             return StageResult(

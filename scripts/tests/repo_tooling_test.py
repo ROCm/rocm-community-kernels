@@ -408,3 +408,16 @@ def test_validate_checks_versions_against_the_pr_base():
     assert 'args+=(--api-base "$BASE")' in validate
     run_blocks = re.findall(r"run: \|\n((?:          .*\n|\n)*)", validate)
     assert not any("${{" in block for block in run_blocks)
+
+
+@pytest.mark.parametrize("workflow", ["publish.yml", "stage.yml"])
+def test_upload_refuses_committed_build_outputs(workflow):
+    """kernel-builder upload takes <dir>/result before <dir>/build, and the build
+    artifact merges into build/: the upload job refuses committed build outputs
+    before it downloads the build CI made."""
+    upload = job_blocks((WORKFLOWS / workflow).read_text())["upload"]
+    guard = upload.find("name: Refuse committed build outputs")
+    download = upload.find("name: Download build")
+    assert 0 <= guard < download, "the guard must come before the download"
+    step = upload[guard:download]
+    assert "-name 'result*' -o -name build" in step and "exit 1" in step
