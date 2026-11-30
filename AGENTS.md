@@ -76,6 +76,11 @@ some variants don't have. Appending optional parameters doesn't need a bump, and
 neither do additive changes where every published variant is rebuilt anyway:
 Python-only (`[torch-noarch]`) kernels and kernels on the Torch stable ABI.
 
+Kernel CI checks this on every pull request: `scripts/kernel_api.py` compares the
+kernel's public API (exported functions and their signatures, layers, Torch op
+schemas) with the base branch, and fails validate when a change needs a bump that
+isn't there, or when `version` goes down.
+
 ## Torch stable ABI
 
 Prefer the Torch stable ABI for compiled kernels (`[torch.stable-abi]` in `build.toml`,

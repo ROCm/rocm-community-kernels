@@ -15,6 +15,7 @@ the commands below are the ones the workflows run.
 ```bash
 python3 scripts/check_wrapping.py --community <kernel>      # interface and community rules
 python3 scripts/kernel_maintainers.py check                 # maintainers registry
+python3 scripts/kernel_api.py check <kernel> --base origin/main   # version bump
 ```
 
 With Nix and an AMD GPU, also run what the MI350 job runs: `kernel-builder check-config`, one build variant, `check-abi`, and the `kernels_ci` tests:
@@ -87,6 +88,15 @@ changing `scripts/`, `ci/community.toml` or the workflows.
 | `card-notice`   | `CARD.md` (or `README.md`) doesn't say the kernel is not supported by AMD          | Start from `docs/CARD_TEMPLATE_COMMUNITY.md`, which has the notice         |
 | `license-file`  | No `LICENSE` file (warning)                                                        | Add the licence text; for a port, the original project's                   |
 
+### Version (`kernel_api.py`, and Kernel CI's validate against the PR's base)
+
+| Code               | Meaning                                                                                                 | Fix                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `version-bump`     | The public API changed (or, outside `[torch-noarch]` and the stable ABI, grew) without a `version` bump | Bump `version` in `build.toml` to the number the message gives, or undo the change if it wasn't meant |
+| `version-decrease` | `version` is lower than on the base branch                                                              | Restore it; versions only go up                                                                       |
+| `api-unreadable`   | The public API can't be read from source (computed `__all__`, `import *`, a syntax error) (warning)     | Prefer a literal `__all__`; meanwhile check the bump by hand (section 3)                              |
+| `api-base`         | The base branch couldn't be read                                                                        | Fetch it (`git fetch origin main`), or pass the right `--base`                                        |
+
 ### Maintainers registry (`kernel_maintainers.py`)
 
 | Message                                                               | Fix                                      |
@@ -110,11 +120,11 @@ changing `scripts/`, `ci/community.toml` or the workflows.
 
 Look at these by hand and report them:
 
-- **Version bump**: compare the public API (`__all__` in `torch-ext/<package>/__init__.py`
-  and the ops in `torch_binding.cpp`) with `main`
-  (`git diff origin/main -- <kernel>/torch-ext`). Any change, including an addition,
-  needs `version` bumped in `build.toml` (AGENTS.md, "Kernel versions"), except as
-  AGENTS.md lists.
+- **Version bump**: `kernel_api.py` checks it from source. Check by hand only when it
+  reports `api-unreadable`, or for behaviour changes it can't see (same signature, new
+  meaning): compare with `main` (`git diff origin/main -- <kernel>/torch-ext`); any
+  public API change, including an addition, needs `version` bumped in `build.toml`
+  (AGENTS.md, "Kernel versions"), except as AGENTS.md lists.
 - **Tested GPUs**: `rocm-archs` should only list GPUs the kernel was actually tested on.
 - **Licence**: `LICENSE` matches `build.toml`'s `license`, and code from other projects
   keeps their notices.

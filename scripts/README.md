@@ -2,18 +2,19 @@
 
 The scripts the CI (the GitHub workflows) runs. Contributors can run them locally too.
 
-| File                    | Purpose                                                                            | Used by                                              |
-| ----------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `kernel_ci.py`          | Runs the pull request stages for kernels: validate, build, GPU test                | `kernel-ci.yml`, `rocm-build-test.yml`, contributors |
-| `check_wrapping.py`     | Checks a kernel is packaged correctly for kernel-builder, plus the community rules | `kernel_ci.py` (validate stage), contributors        |
-| `ci_verify_load.py`     | Loads a kernel with `get_kernel()` as a user would, then runs its tests            | `publish.yml`, `stage.yml` (verify job)              |
-| `changed_kernels.py`    | Lists the kernels a pull request changes, and the GPU jobs for them                | `kernel-ci.yml`, `publish_target.py`                 |
-| `kernel_maintainers.py` | Checks the kernel maintainers registry                                             | `kernel-ci.yml`                                      |
-| `publish_target.py`     | Works out where a publish uploads to, and how to load it back                      | `publish.yml`, `stage.yml`                           |
-| `publish_gate.py`       | Checks an upload's approval gate (environment, reviewers, token) is in place       | `publish.yml`, `stage.yml` (target job)              |
-| `ci_download.py`        | Downloads a published kernel without loading it                                    | `publish.yml`, `stage.yml` (download job)            |
-| `verify_report.py`      | Turns verify reports into the job summary, and staging's status and PR comment     | `publish.yml`, `stage.yml`                           |
-| `tests/`                | Unit tests for the scripts above, and checks on the workflows                      | `kernel-ci.yml`, on every pull request               |
+| File                    | Purpose                                                                             | Used by                                               |
+| ----------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `kernel_ci.py`          | Runs the pull request stages for kernels: validate, build, GPU test                 | `kernel-ci.yml`, `rocm-build-test.yml`, contributors  |
+| `check_wrapping.py`     | Checks a kernel is packaged correctly for kernel-builder, plus the community rules  | `kernel_ci.py` (validate stage), contributors         |
+| `kernel_api.py`         | Reads a kernel's public API from source, and checks the version bump against a base | `kernel_ci.py` (validate, `--api-base`), contributors |
+| `ci_verify_load.py`     | Loads a kernel with `get_kernel()` as a user would, then runs its tests             | `publish.yml`, `stage.yml` (verify job)               |
+| `changed_kernels.py`    | Lists the kernels a pull request changes, and the GPU jobs for them                 | `kernel-ci.yml`, `publish_target.py`                  |
+| `kernel_maintainers.py` | Checks the kernel maintainers registry                                              | `kernel-ci.yml`                                       |
+| `publish_target.py`     | Works out where a publish uploads to, and how to load it back                       | `publish.yml`, `stage.yml`                            |
+| `publish_gate.py`       | Checks an upload's approval gate (environment, reviewers, token) is in place        | `publish.yml`, `stage.yml` (target job)               |
+| `ci_download.py`        | Downloads a published kernel without loading it                                     | `publish.yml`, `stage.yml` (download job)             |
+| `verify_report.py`      | Turns verify reports into the job summary, and staging's status and PR comment      | `publish.yml`, `stage.yml`                            |
+| `tests/`                | Unit tests for the scripts above, and checks on the workflows                       | `kernel-ci.yml`, on every pull request                |
 
 ## `kernel_ci.py`
 
@@ -92,6 +93,23 @@ JSON report; exits 1 on any failure.
 - `--benchmark`: times the `Benchmark` classes in the kernel's
   `benchmarks/benchmark.py` and records the results in the report.
 
+## `kernel_api.py`
+
+The version rule from AGENTS.md ("Kernel versions"), against a git ref. It reads the
+public API from source, without building: the names `torch-ext/<package>/__init__.py`
+exports (its `__all__`) with their signatures, the `layers` classes with their
+`forward`, and the Torch op schemas in `torch-ext/*.cpp`. A removed or changed
+function, layer or op without a `version` bump is an error (`version-bump`), as is an
+addition outside `[torch-noarch]` and stable-ABI kernels, or a `version` that goes down
+(`version-decrease`). Appending optional parameters needs no bump. An API it can't read
+(computed `__all__`, `import *`) is a warning (`api-unreadable`). Kernel CI runs it in
+validate with the pull request's base (`kernel_ci.py run --api-base <sha>`).
+
+```bash
+python3 scripts/kernel_api.py show <kernel>                      # the API it reads
+python3 scripts/kernel_api.py check <kernel> --base origin/main  # the version rule
+```
+
 ## `publish_gate.py`
 
 Runs first in the publish workflow. Fails unless the `hf-rocm-community` environment
@@ -158,6 +176,7 @@ No GPU, Nix or network needed.
 | `check_wrapping_test.py` | Each wrapping and community rule, on small generated kernels                                                                                                                                                                                                                                                                                                   |
 | `kernel_ci_test.py`      | GPU-architecture skipping, `--fail-on-skip`, build concurrency, expected results, no Hub token in commands                                                                                                                                                                                                                                                     |
 | `repo_tooling_test.py`   | `changed_kernels.py` on a real git history, the maintainers check, `publish_target.py` (runner labels from the trusted config), `publish_gate.py`; the workflows: uploads are private, GPU jobs run in a container with no secrets, kernel-builder is pinned, Stage kernel is started by hand from `main` and keeps its tokens to its upload and download jobs |
+| `kernel_api_test.py`     | Reading the API (exports, signatures, layers, op schemas, unreadable cases), comparing two, every case of the version rule, the git base                                                                                                                                                                                                                       |
 | `verify_report_test.py`  | The verify summary, staging's status and comment, and that report text can't add markup to the comment                                                                                                                                                                                                                                                         |
 | `ci_verify_load_test.py` | `--tests-repo-id` with the real `kernels` loader (skipped without PyTorch and `kernels`)                                                                                                                                                                                                                                                                       |
 

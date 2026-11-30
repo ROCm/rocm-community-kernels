@@ -397,3 +397,14 @@ def test_gpu_jobs_run_in_the_ci_image():
             )
             assert cleanup, f"{where}: no always() step removing the container"
     assert gpu_jobs >= 2  # rocm-build-test.yml build-test, publish.yml verify
+
+
+def test_validate_checks_versions_against_the_pr_base():
+    """Kernel CI's Validate job has the base commit (full history) and passes it as
+    --api-base, through env: (never ${{ }} inside run:)."""
+    validate = job_blocks((WORKFLOWS / "kernel-ci.yml").read_text())["validate"]
+    assert re.search(r"^          fetch-depth: 0$", validate, re.M)
+    assert "BASE: ${{ github.event.pull_request.base.sha }}" in validate
+    assert 'args+=(--api-base "$BASE")' in validate
+    run_blocks = re.findall(r"run: \|\n((?:          .*\n|\n)*)", validate)
+    assert not any("${{" in block for block in run_blocks)
