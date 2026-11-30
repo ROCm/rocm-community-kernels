@@ -316,3 +316,15 @@ def test_requires_rocm_backend(tmp_path):
         make_kernel(tmp_path, toml=BUILD_TOML.replace('["rocm"]', '["cuda"]'))
     )
     assert "backends" in codes(f)
+
+
+def test_community_kernel_without_a_card(tmp_path):
+    """The card notice is a community rule: no card at all is an error, not only the
+    Hub-page warning HF-only mode gives."""
+    k = make_kernel(tmp_path)
+    (k / "README.md").unlink()
+    (k / "CARD.md").unlink(missing_ok=True)
+    _, findings = check_wrapping.check_kernel(k, community=True)
+    assert "card-notice" in codes(findings, "error")
+    _, findings = check_wrapping.check_kernel(k, community=False)
+    assert "card-notice" not in codes(findings) and "card" in codes(findings, "warning")
