@@ -443,23 +443,16 @@ def _check_community(
                     str(kernel_dir),
                 )
             )
-    card = next(
-        (
-            kernel_dir / n
-            for n in ("CARD.md", "README.md")
-            if (kernel_dir / n).is_file()
-        ),
-        None,
-    )
+    # The Hub page is made from CARD.md only (kernel-builder fill-card, then upload as
+    # README.md); a README.md never reaches the Hub, so it can't carry the notice.
+    card = kernel_dir / "CARD.md"
     notice = rules["card-notice"]
-    if card is None:
-        # Without a card the notice can't be there: a community rule, not just the
-        # Hub-page warning `card`.
+    if not card.is_file():
         out.append(
             Finding(
                 "error",
                 "card-notice",
-                f"no CARD.md or README.md: a community kernel needs a card that says it "
+                f"no CARD.md: the Hub page is made from it, and it must say the kernel "
                 f"is {notice!r} (start from docs/CARD_TEMPLATE_COMMUNITY.md)",
                 str(kernel_dir),
             )
@@ -469,7 +462,7 @@ def _check_community(
             Finding(
                 "error",
                 "card-notice",
-                f"{card.name} must say the kernel is {notice!r} "
+                f"CARD.md must say the kernel is {notice!r} "
                 "(see docs/CARD_TEMPLATE_COMMUNITY.md)",
                 str(card),
             )

@@ -77,16 +77,16 @@ changing `scripts/`, `ci/community.toml` or the workflows.
 
 ### Community rules
 
-| Code            | Meaning                                                                            | Fix                                                                        |
-| --------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `community-org` | The repo id isn't in the community organisation (`hub-org` in `ci/community.toml`) | `repo-id = "rocm-community/<kernel>"`                                      |
-| `repo-name`     | The repo id's name isn't the directory name                                        | Make them match                                                            |
-| `reserved-name` | The name starts with a prefix reserved for AMD's packages (`aiter`)                | Rename. If it is AITER code, it belongs in ROCm/aiter, not here            |
-| `reserved-org`  | The repo id uses `amd` or `amd-aiter`                                              | Use the community organisation                                             |
-| `aiter-code`    | The kernel contains an AITER checkout or an AITER submodule                        | Remove it. Kernels here can't vendor AITER; AITER kernels go to ROCm/aiter |
-| `ci-arch`       | `rocm-archs` includes none of the GPUs CI has a runner for (`[ci-runners]`)        | Test on and add one of them; otherwise CI can't run the kernel's tests     |
-| `card-notice`   | No `CARD.md` or `README.md`, or it doesn't say the kernel is not supported by AMD  | Start from `docs/CARD_TEMPLATE_COMMUNITY.md`, which has the notice         |
-| `license-file`  | No `LICENSE` file (warning)                                                        | Add the licence text; for a port, the original project's                   |
+| Code            | Meaning                                                                                                                               | Fix                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `community-org` | The repo id isn't in the community organisation (`hub-org` in `ci/community.toml`)                                                    | `repo-id = "rocm-community/<kernel>"`                                      |
+| `repo-name`     | The repo id's name isn't the directory name                                                                                           | Make them match                                                            |
+| `reserved-name` | The name starts with a prefix reserved for AMD's packages (`aiter`)                                                                   | Rename. If it is AITER code, it belongs in ROCm/aiter, not here            |
+| `reserved-org`  | The repo id uses `amd` or `amd-aiter`                                                                                                 | Use the community organisation                                             |
+| `aiter-code`    | The kernel contains an AITER checkout or an AITER submodule                                                                           | Remove it. Kernels here can't vendor AITER; AITER kernels go to ROCm/aiter |
+| `ci-arch`       | `rocm-archs` includes none of the GPUs CI has a runner for (`[ci-runners]`)                                                           | Test on and add one of them; otherwise CI can't run the kernel's tests     |
+| `card-notice`   | No `CARD.md`, or it doesn't say the kernel is not supported by AMD (a `README.md` doesn't count: only `CARD.md` becomes the Hub page) | Start from `docs/CARD_TEMPLATE_COMMUNITY.md`, which has the notice         |
+| `license-file`  | No `LICENSE` file (warning)                                                                                                           | Add the licence text; for a port, the original project's                   |
 
 ### Version (`kernel_api.py`, and Kernel CI's validate against the PR's base)
 
