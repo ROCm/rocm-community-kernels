@@ -543,12 +543,10 @@ def make_writable(path: Path) -> None:
 
 def card_source(kr: KernelRun) -> Path | None:
     """The directory holding the kernel's CARD.md template and build.toml, which
-    `kernel-builder fill-card` reads; None without a CARD.md."""
-    dirs = [Path(kr.info.config_dir)] if kr.info else []
-    for d in dirs + [kr.kernel_dir]:
-        if (d / "CARD.md").is_file() and (d / "build.toml").is_file():
-            return d
-    return None
+    `kernel-builder fill-card` reads; None without a CARD.md. The same card that
+    check_wrapping checks."""
+    card = check_wrapping.card_path(kr.kernel_dir)
+    return card.parent if card.is_file() else None
 
 
 def stage_build(ctx, kr: KernelRun) -> StageResult:

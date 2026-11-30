@@ -341,3 +341,29 @@ def test_community_notice_must_be_in_card_md(tmp_path):
     (k / "README.md").write_text("# demo\n\nThis kernel is not supported by AMD.\n")
     _, findings = check_wrapping.check_kernel(k, community=True)
     assert "card-notice" in codes(findings, "error")
+
+
+def test_hf_card_warning_ignores_readme(tmp_path):
+    """HF-only mode too: a README.md alone never reaches the Hub."""
+    k = make_kernel(tmp_path)
+    (k / "CARD.md").unlink()
+    _, findings = check_wrapping.check_kernel(k, community=False)
+    assert "card" in codes(findings, "warning")
+
+
+def test_card_is_next_to_build_toml(tmp_path):
+    """With build.toml in src/, CARD.md must be there too: kernel-builder's fill-card
+    reads it next to build.toml, so a top-level CARD.md would publish no card."""
+    k = make_kernel(tmp_path)
+    (k / "src").mkdir()
+    for part in ("build.toml", "torch-ext", "tests"):
+        (k / part).rename(k / "src" / part)
+    _, findings = check_wrapping.check_kernel(k, community=True)
+    assert "card-notice" in codes(findings)
+    _, findings = check_wrapping.check_kernel(k, community=False)
+    assert "card" in codes(findings, "warning")
+    (k / "CARD.md").rename(k / "src" / "CARD.md")
+    for community in (True, False):
+        _, findings = check_wrapping.check_kernel(k, community=community)
+        found = codes(findings) | codes(findings, "warning")
+        assert not {"card-notice", "card"} & found

@@ -472,6 +472,19 @@ def test_build_fills_the_hub_card(tmp_path, monkeypatch):
     assert card_calls(has_card=True) == []
 
 
+def test_card_source_is_where_check_wrapping_looks(tmp_path):
+    """fill-card reads CARD.md next to build.toml; with build.toml in src/, a
+    top-level CARD.md isn't the card (and Validate says so)."""
+    k = tmp_path / "k"
+    (k / "src").mkdir(parents=True)
+    (k / "src" / "build.toml").write_text("[general]\n")
+    (k / "CARD.md").write_text("not supported by AMD\n")
+    kr = kernel_ci.KernelRun({"path": "k"}, k, tmp_path / "out")
+    assert kernel_ci.card_source(kr) is None
+    (k / "CARD.md").rename(k / "src" / "CARD.md")
+    assert kernel_ci.card_source(kr) == k / "src"
+
+
 def test_copies_of_read_only_variants_into_build(tmp_path):
     """Store outputs are read-only: after make_writable, the next copy can write."""
     import shutil
