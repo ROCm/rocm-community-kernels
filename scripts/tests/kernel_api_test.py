@@ -276,3 +276,49 @@ def test_new_kernel_and_bad_base(repo):
     assert kernel_api.check_against_base(new, "main") == []  # nothing to compare
     (f,) = kernel_api.check_against_base(repo / "my-kernel", "no-such-ref")
     assert (f.level, f.code) == ("error", "api-base")
+
+
+# ------------------------------------------------- fixes from review (PR #13)
+
+
+def test_relative_kernel_path(tmp_path, monkeypatch):
+    """A relative path reads the same API as an absolute one."""
+    files = {"layers.py": "class Scale:\n    def forward(self, x):\n        pass\n"}
+    write_kernel(tmp_path, files=files)
+    monkeypatch.chdir(tmp_path)
+    a = kernel_api.read_api(Path("my-kernel"))
+    assert a.exports["scale"].signatures[""] == sig("x", "factor")
+    assert a.layers["Scale"].signatures["forward"] == sig("x")
+
+
+def test_last_binding_wins(tmp_path):
+    """As in Python: a wrapper defined after an import of the same name is the API."""
+    init = 'from ._scale import scale\n\n\ndef scale(x, factor=1.0):\n    pass\n\n__all__ = ["scale"]\n'
+    a = kernel_api.read_api(write_kernel(tmp_path, files={"__init__.py": init}))
+    assert a.exports["scale"].signatures[""] == sig("x", "factor=")
+
+
+@pytest.mark.parametrize(
+    "new, compatible",
+    [
+        ("gemm(Tensor a, Tensor b) -> Tensor", True),
+        ("gemm(Tensor a, Tensor b, Tensor? bias=None) -> Tensor", True),
+        ("gemm(Tensor a, Tensor b, *, int[2] tile=[1, 1]) -> Tensor", True),
+        ("gemm(Tensor a, Tensor b, Tensor bias) -> Tensor", False),  # required
+        ("gemm(Tensor a, Tensor? bias=None, Tensor b) -> Tensor", False),  # inserted
+        ("gemm(Tensor a, Tensor(a!) b) -> Tensor", False),  # argument changed
+        ("gemm(Tensor a, Tensor b) -> ()", False),  # return changed
+        ("gemm2(Tensor a, Tensor b) -> Tensor", False),
+    ],
+)
+def test_op_schema_compatibility(new, compatible):
+    old = "gemm(Tensor a, Tensor b) -> Tensor"
+    assert kernel_api.schema_compatible(old, new) is compatible
+    a, b = Api(ops={"gemm": old}), Api(ops={"gemm": new})
+    assert (kernel_api.compare(a, b).breaking == []) is compatible
+
+
+def test_bump_needs_no_hand_check_even_if_unreadable():
+    old, new = api(scale=sig("x")), api(version=2)
+    new.unreadable = ["__init__.py: __all__ is computed"]
+    assert kernel_api.version_findings(old, new) == []

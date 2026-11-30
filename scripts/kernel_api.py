@@ -109,7 +109,7 @@ class _Package:
     """Reads names and signatures across the package's modules."""
 
     def __init__(self, pkg_dir: Path):
-        self.pkg_dir = pkg_dir
+        self.pkg_dir = pkg_dir.resolve()  # compared with resolved candidates below
         self.trees: dict[Path, ast.Module | None] = {}
         self.problems: list[str] = []
 
@@ -139,7 +139,7 @@ class _Package:
         tree = self.tree(path)
         if tree is None or depth > 8:
             return Export("other")
-        for node in tree.body:
+        for node in reversed(tree.body):  # the last binding wins, as in Python
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if node.name == name:
                     return Export("function", {"": _signature(node.args)})
@@ -224,6 +224,7 @@ def _ops(torch_ext: Path) -> dict[str, str]:
 
 def read_api(kernel_dir: Path) -> Api:
     api = Api()
+    kernel_dir = kernel_dir.resolve()
     try:
         config_dir, cfg = check_wrapping.load_config(kernel_dir)
     except (OSError, ValueError) as e:  # tomllib.TOMLDecodeError is a ValueError
@@ -315,6 +316,48 @@ def _compare_exports(
     changes.added += [f"{label} {n}" for n in new if n not in old]
 
 
+def _split_args(text: str) -> list[str]:
+    """A schema's arguments, split at the top-level commas."""
+    out, depth, start = [], 0, 0
+    for i, ch in enumerate(text):
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            out.append(text[start:i].strip())
+            start = i + 1
+    if text[start:].strip():
+        out.append(text[start:].strip())
+    return out
+
+
+def _parse_schema(schema: str) -> tuple[str, list[str], str] | None:
+    """(name, arguments, return type) of `name(args) -> ret`, or None."""
+    name, paren, rest = schema.partition("(")
+    depth = 1
+    for i, ch in enumerate(rest):
+        depth += ch == "("
+        depth -= ch == ")"
+        if depth == 0:
+            ret = rest[i + 1 :].strip()
+            return name.strip(), _split_args(rest[:i]), ret.removeprefix("->").strip()
+    return None
+
+
+def schema_compatible(old: str, new: str) -> bool:
+    """Whether callers of `old` still work with `new`: the same name and return
+    type, the old arguments unchanged, and only optional arguments appended (or the
+    `*` keyword-only marker)."""
+    a, b = _parse_schema(old), _parse_schema(new)
+    if a is None or b is None:
+        return old == new
+    (name_a, args_a, ret_a), (name_b, args_b, ret_b) = a, b
+    if name_a != name_b or ret_a != ret_b or args_b[: len(args_a)] != args_a:
+        return False
+    return all(x == "*" or "=" in x for x in args_b[len(args_a) :])
+
+
 def compare(old: Api, new: Api) -> Changes:
     changes = Changes()
     _compare_exports("function or class", old.exports, new.exports, changes)
@@ -322,7 +365,7 @@ def compare(old: Api, new: Api) -> Changes:
     for name, schema in old.ops.items():
         if name not in new.ops:
             changes.breaking.append(f"Torch op {name} removed")
-        elif new.ops[name] != schema:
+        elif not schema_compatible(schema, new.ops[name]):
             changes.breaking.append(
                 f"Torch op {name} changed: {schema} -> {new.ops[name]}"
             )
@@ -350,6 +393,8 @@ def version_findings(old: Api, new: Api, path: str = "") -> list[Finding]:
             )
         )
         return out
+    if new.version > old.version:
+        return out  # bumped: nothing to check, whatever couldn't be read
     unreadable = [f"base: {p}" for p in old.unreadable] + [
         f"pull request: {p}" for p in new.unreadable
     ]
@@ -364,8 +409,6 @@ def version_findings(old: Api, new: Api, path: str = "") -> list[Finding]:
                 path,
             )
         )
-        return out
-    if new.version > old.version:
         return out
     changes = compare(old, new)
     bump = f"bump version to {old.version + 1} in build.toml"
