@@ -91,3 +91,29 @@ def test_kernel_tests_follow_a_publish_to_another_org(tmp_path):
     assert rc == 0, report
     assert report["tests_exit"] == 0
     assert report["tests_local_kernels"].startswith("rocm-community/demo=")
+
+
+def test_kernel_tests_follow_a_publish_to_another_branch(tmp_path):
+    """publish.yml can upload to another branch of build.toml's own repository
+    (--revision): the tests' get_kernel(version=N) has no vN offline, so their
+    repo id is mapped to the build just loaded too."""
+    published = make_build(tmp_path / "demo")
+    tests = tmp_path / "kernel" / "tests"
+    tests.mkdir(parents=True)
+    (tests / "double_test.py").write_text(KERNEL_TEST)
+    (tests / "conftest.py").write_text(CONFTEST)
+    out = tmp_path / "report.json"
+    env = {k: v for k, v in os.environ.items() if k != "HF_TOKEN"}
+    env.update(
+        LOCAL_KERNELS=f"rocm-community/demo={published}",
+        HF_HUB_OFFLINE="1",
+        HF_HOME=str(tmp_path / "hf-home"),
+    )
+    cmd = [sys.executable, str(SCRIPTS / "ci_verify_load.py")]
+    cmd += ["--repo-id", "rocm-community/demo", "--revision", "my-branch"]
+    cmd += ["--json", str(out), "--tests", str(tests)]
+    cmd += ["--tests-repo-id", "rocm-community/demo"]
+    rc = subprocess.run(cmd, env=env, cwd=tmp_path, capture_output=True).returncode
+    report = json.loads(out.read_text())
+    assert rc == 0, report
+    assert report["tests_local_kernels"].startswith("rocm-community/demo=")

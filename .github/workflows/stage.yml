@@ -21,7 +21,8 @@
 #             build privately to <HUB_STAGING_ORG>/<name>, branch pr-<number>, with
 #             kernel-builder from main's flake.lock. Holds the staging write token;
 #             reads the pull request's kernel directory as files and runs none of it
-#             (kernel-builder upload only reads build.toml, build/ and benchmarks/).
+#             (kernel-builder upload reads build.toml, the build and benchmarks/; it
+#             refuses committed build outputs, so the build is the one CI made).
 #             Not signed: only publish.yml signs
 #   download  on a GitHub-hosted runner, the only job with the staging read token
 #   verify    on each GPU, no secrets: get_kernel() from the download in the user
@@ -222,6 +223,19 @@ jobs:
           links=$(find "pr/$KERNEL" -type l)
           if [ -n "$links" ]; then
             echo "::error::The kernel directory has symlinks, which staging doesn't upload: $links"
+            exit 1
+          fi
+
+      # kernel-builder upload takes <dir>/result before <dir>/build, and the build
+      # artifact is merged into build/: committed build outputs would be uploaded
+      # instead of, or as well as, what CI built and tested.
+      - name: Refuse committed build outputs
+        env:
+          DIR: pr/${{ inputs.kernel }}
+        run: |
+          found=$(find "$DIR" -maxdepth 1 \( -name 'result*' -o -name build \))
+          if [ -n "$found" ]; then
+            echo "::error::Build outputs are committed in the kernel directory: $found"
             exit 1
           fi
 
