@@ -7,10 +7,11 @@
   build      for ROCm, only variants built with the CI test's ROCm 7.1, each as
              .#redistributable.<variant>: every one whose toolchain is in the
              binary cache, or with --ci the newest one (other backends:
-             .#backendBundle / .#backendCi); then kernel-builder check-abi on that
-             build
-  test       nix build the ci-test of the newest Torch with ROCm 7.1
-             (.#ciTests.<variant>; --ci-test-rocm) and run it on the AMD GPU
+             .#backendBundle / .#backendCi); fill build/CARD.md if the build has
+             none; then kernel-builder check-abi on that build
+  test       nix build the ci-test of the newest cached Torch with ROCm 7.1,
+             preferring a built variant (.#ciTests.<variant>; --ci-test-rocm), and
+             run it on the AMD GPU
              (pytest -m kernels_ci)
 
 The GitHub workflows run this script (kernel-ci.yml, rocm-build-test.yml),
@@ -313,12 +314,16 @@ def ci_build_attr(ctx, kr: KernelRun, log: Path, backend: str) -> str:
 
 
 def ci_test_attr(ctx, kr: KernelRun, log: Path) -> str:
-    """The ci-test to build: `.#ciTests.<variant>` for --ci-test-rocm, else `.#ci-test`."""
+    """The ci-test to build: `.#ciTests.<variant>` for --ci-test-rocm, else `.#ci-test`.
+
+    The newest Torch with that ROCm whose toolchain is in the binary cache, as the
+    build stage chooses, and among those a variant the build made if there is one:
+    the test exercises what is uploaded, without building a toolchain from source."""
     rocm = ctx.args.ci_test_rocm
     if not rocm:
         return ".#ci-test"
     if ctx.dry_run:
-        return f".#ciTests.<newest Torch with ROCm {rocm}>"
+        return f".#ciTests.<newest cached Torch with ROCm {rocm}>"
     cmd = ["nix", "eval", "--json", ".#ciTests", "--apply", "builtins.attrNames"]
     r = subprocess.run(
         cmd, cwd=kr.kernel_dir, env=env_for(True), capture_output=True, text=True
@@ -327,13 +332,23 @@ def ci_test_attr(ctx, kr: KernelRun, log: Path) -> str:
         f.write(f"$ (cd {shlex.quote(str(kr.kernel_dir))} && {shlex.join(cmd)})\n")
         f.write(r.stderr + r.stdout)
     try:
-        variant = (
-            pick_ci_test(json.loads(r.stdout), rocm) if r.returncode == 0 else None
-        )
+        names = json.loads(r.stdout) if r.returncode == 0 else []
     except ValueError:
-        variant = None
-    if variant:
-        return f".#ciTests.{variant}"
+        names = []
+    candidates = rocm_variants(names, rocm)[::-1]  # newest first
+    build = kr.results.get("build")
+    built = set((build.details or {}).get("variants", [])) if build else set()
+    preferred = [v for v in candidates if v in built] or candidates
+    for v in preferred:
+        if not toolchain_builds(ctx, f".#ciTests.{v}", kr, log):
+            return f".#ciTests.{v}"
+    if preferred:
+        print(
+            f"    WARNING no ci-test with ROCm {rocm} has its toolchain in the binary "
+            f"cache; using {preferred[0]}",
+            flush=True,
+        )
+        return f".#ciTests.{preferred[0]}"
     print(
         f"    WARNING no ci-test variant with ROCm {rocm}; "
         "using kernel-builder's default .#ci-test",
@@ -518,6 +533,24 @@ def concurrency_args(kernel: str, backend: str) -> list[str]:
     ]
 
 
+def make_writable(path: Path) -> None:
+    """Give the owner write access to `path` and everything under it."""
+    for root, dirs, files in os.walk(path):
+        for name in [root, *(os.path.join(root, n) for n in dirs + files)]:
+            if not os.path.islink(name):
+                os.chmod(name, os.stat(name).st_mode | 0o200)
+
+
+def card_source(kr: KernelRun) -> Path | None:
+    """The directory holding the kernel's CARD.md template and build.toml, which
+    `kernel-builder fill-card` reads; None without a CARD.md."""
+    dirs = [Path(kr.info.config_dir)] if kr.info else []
+    for d in dirs + [kr.kernel_dir]:
+        if (d / "CARD.md").is_file() and (d / "build.toml").is_file():
+            return d
+    return None
+
+
 def stage_build(ctx, kr: KernelRun) -> StageResult:
     build = kr.out / "build"
     if not ctx.env["nix"] and not ctx.dry_run:
@@ -552,6 +585,21 @@ def stage_build(ctx, kr: KernelRun) -> StageResult:
                 )
             if not ctx.dry_run:
                 shutil.copytree(link, build, symlinks=False, dirs_exist_ok=True)
+                make_writable(build)  # the next variant's copy writes into it
+    # 1. The Hub card. Kernel-builder's bundle builds write build/CARD.md with
+    # `fill-card`; per-variant builds (.#redistributable) don't, and kernel-builder
+    # upload deletes the Hub README when build/CARD.md is missing.
+    card_dir = card_source(kr)
+    if card_dir is not None and (ctx.dry_run or not (build / "CARD.md").is_file()):
+        rc, _ = ctx.run(
+            [*KERNEL_BUILDER, "fill-card", card_dir, build / "CARD.md"],
+            log,
+            cwd=kr.kernel_dir,
+        )
+        if rc:
+            return StageResult(
+                "fail", message="kernel-builder fill-card failed (see build.log)"
+            )
     details = {
         "target": "ci" if ctx.args.ci else "all",
         "attrs": attrs,

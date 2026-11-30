@@ -65,7 +65,7 @@ NOARCH_KERNEL = {
         'backends = ["rocm"]\n\n[general.hub]\nrepo-id = "rocm-community/demo"\n\n'
         '[torch-noarch]\nrocm-archs = ["gfx950"]\n\n[kernel]\n'
     ),
-    "README.md": "# demo\n\nThis kernel is not supported by AMD.\n",
+    "CARD.md": "# demo\n\nThis kernel is not supported by AMD.\n",
     "LICENSE": "MIT\n",
     "torch-ext/demo/__init__.py": "def f():\n    pass\n",
     "tests/demo_test.py": (
@@ -440,3 +440,90 @@ def test_full_build_takes_only_cached_rocm_variants(tmp_path, monkeypatch):
     monkeypatch.setattr(kernel_ci, "_variants", lambda ctx, kr, log: variants[-1:])
     assert kernel_ci.build_attrs(ctx, kr, log, "rocm") == [".#backendBundle.rocm"]
     assert kernel_ci.build_attrs(ctx, kr, log, "cuda") == [".#backendBundle.cuda"]
+
+
+def test_build_fills_the_hub_card(tmp_path, monkeypatch):
+    """Per-variant builds have no build/CARD.md (only kernel-builder's bundles run
+    fill-card), and upload deletes the Hub README without one: kernel_ci fills it."""
+    k = tmp_path / "k"
+    k.mkdir()
+    (k / "build.toml").write_text("[general]\n")
+    (k / "CARD.md").write_text("not supported by AMD\n")
+    monkeypatch.setattr(kernel_ci, "build_attrs", lambda ctx, kr, log, b: [])
+
+    def card_calls(has_card: bool) -> list:
+        calls = []
+        out = tmp_path / ("with" if has_card else "without")
+        (out / "build").mkdir(parents=True)
+        if has_card:
+            (out / "build" / "CARD.md").write_text("filled by the bundle\n")
+        ctx = SimpleNamespace(
+            args=SimpleNamespace(ci=False, no_hf_cache_check=True),
+            env={"nix": True},
+            dry_run=False,
+            run=lambda cmd, log, cwd=None: calls.append([str(c) for c in cmd])
+            or (0, 0.0),
+        )
+        kernel_ci.stage_build(ctx, kernel_ci.KernelRun({"path": "k"}, k, out))
+        return [c for c in calls if "fill-card" in c]
+
+    (call,) = card_calls(has_card=False)
+    assert call[-2:] == [str(k), str(tmp_path / "without" / "build" / "CARD.md")]
+    assert card_calls(has_card=True) == []
+
+
+def test_copies_of_read_only_variants_into_build(tmp_path):
+    """Store outputs are read-only: after make_writable, the next copy can write."""
+    import shutil
+
+    for v in ("v1", "v2"):
+        (tmp_path / f"s{v}" / v).mkdir(parents=True)
+        (tmp_path / f"s{v}" / v / "f").write_text(v)
+        for p in (
+            tmp_path / f"s{v}" / v / "f",
+            tmp_path / f"s{v}" / v,
+            tmp_path / f"s{v}",
+        ):
+            p.chmod(0o555 if p.is_dir() else 0o444)
+    build = tmp_path / "build"
+    for v in ("v1", "v2"):
+        shutil.copytree(tmp_path / f"s{v}", build, symlinks=False, dirs_exist_ok=True)
+        kernel_ci.make_writable(build)
+    assert sorted(p.name for p in build.iterdir()) == ["v1", "v2"]
+
+
+def test_ci_test_prefers_a_built_cached_variant(tmp_path, monkeypatch):
+    names = '["torch210-rocm71-x86_64-linux", "torch212-rocm71-x86_64-linux", "torch213-rocm71-x86_64-linux"]'
+    monkeypatch.setattr(
+        kernel_ci.subprocess,
+        "run",
+        lambda *a, **k: SimpleNamespace(returncode=0, stdout=names, stderr=""),
+    )
+    uncached = set()
+    monkeypatch.setattr(
+        kernel_ci,
+        "toolchain_builds",
+        lambda ctx, attr, kr, log: ["llvm"] if attr in uncached else [],
+    )
+    ctx = SimpleNamespace(args=SimpleNamespace(ci_test_rocm="7.1"), dry_run=False)
+    kr = kernel_ci.KernelRun({"path": "k"}, tmp_path, tmp_path)
+    log = tmp_path / "test.log"
+    assert (
+        kernel_ci.ci_test_attr(ctx, kr, log) == ".#ciTests.torch213-rocm71-x86_64-linux"
+    )
+    uncached.add(".#ciTests.torch213-rocm71-x86_64-linux")  # skipped, as the build does
+    assert (
+        kernel_ci.ci_test_attr(ctx, kr, log) == ".#ciTests.torch212-rocm71-x86_64-linux"
+    )
+    kr.results["build"] = kernel_ci.StageResult(
+        "pass", details={"variants": ["torch210-rocm71-x86_64-linux"]}
+    )
+    assert (
+        kernel_ci.ci_test_attr(ctx, kr, log) == ".#ciTests.torch210-rocm71-x86_64-linux"
+    )
+    uncached.add(
+        ".#ciTests.torch210-rocm71-x86_64-linux"
+    )  # nothing cached: warn, keep it
+    assert (
+        kernel_ci.ci_test_attr(ctx, kr, log) == ".#ciTests.torch210-rocm71-x86_64-linux"
+    )
