@@ -7,7 +7,7 @@
 > every community kernel, it is not supported by AMD.
 
 It implements the `add-community-kernel` skill's `scale(x, factor)` example as a HIP
-kernel with a Torch op.
+kernel with a Torch op..
 
 - **Source:** written for this repository (the skill's HIP template).
 - **Licence:** MIT, with its text in `LICENSE`.
