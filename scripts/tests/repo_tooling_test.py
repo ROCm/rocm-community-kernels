@@ -284,7 +284,7 @@ def test_stage_tokens_and_permissions():
     jobs = job_blocks((WORKFLOWS / "stage.yml").read_text())
     for job, block in jobs.items():
         write_uses = re.findall(r"secrets\.HF_STAGING_TOKEN\b(?! != '')", block)
-        read_uses = re.findall(r"secrets\.HF_STAGING_READ_TOKEN\b", block)
+        read_uses = re.findall(r"secrets\.HF_STAGING_READ_TOKEN\b(?! != '')", block)
         assert not write_uses or job == "upload", job
         assert not read_uses or job == "download", job
         assert "secrets.HF_TOKEN" not in block and "secrets.HF_READ_TOKEN" not in block
@@ -297,6 +297,26 @@ def test_stage_tokens_and_permissions():
     assert "--environment hf-staging --token-name HF_STAGING_TOKEN" in jobs["target"]
     assert 'find "pr/$KERNEL" -type l' in upload  # no symlinks into the upload
     assert "id-token" not in upload  # staging isn't signed
+
+
+@pytest.mark.parametrize(
+    "workflow, token",
+    [("stage.yml", "HF_STAGING_READ_TOKEN"), ("publish.yml", "HF_READ_TOKEN")],
+)
+def test_read_token_is_checked_before_anything_is_built(workflow, token):
+    """The download job's read token is checked in target, which every other job
+    waits for, so a missing one fails in the first minute, not after the build and
+    upload. target isn't in an environment, as download isn't: it sees the same
+    secrets."""
+    jobs = job_blocks((WORKFLOWS / workflow).read_text())
+    assert f"secrets.{token}" in jobs["download"]
+    check = jobs["target"].split("- name: Check the read token is set", 1)[1]
+    check = check.split("- name:", 1)[0]
+    assert f"READ_TOKEN_SET: ${{{{ secrets.{token} != '' }}}}" in check
+    assert '[ "$READ_TOKEN_SET" != true ]' in check and "exit 1" in check
+    assert (
+        "environment:" not in jobs["target"] and "environment:" not in jobs["download"]
+    )
 
 
 def test_stage_reports_per_kernel_and_not_when_cancelled():
