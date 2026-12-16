@@ -11,7 +11,8 @@
 #
 #   target    from main only (the reviewed workflow and scripts): resolves the pull
 #             request's head commit, which every later job uses; checks the
-#             hf-staging approval gate (scripts/publish_gate.py); reads the
+#             hf-staging approval gate (scripts/publish_gate.py) and that
+#             HF_STAGING_READ_TOKEN is set (whether it is, not its value); reads the
 #             kernel's build.toml from that commit, as data, with the trusted
 #             scripts/publish_target.py (runner labels come from main's
 #             ci/community.toml); sets the "Hub staging (<kernel>)" status to pending
@@ -150,6 +151,16 @@ jobs:
           python3 scripts/publish_gate.py --environment-json "$env_json" \
             --write-token-visible "$WRITE_TOKEN_VISIBLE" \
             --environment hf-staging --token-name HF_STAGING_TOKEN
+
+      # The download job reads it; fail here rather than after the build and upload.
+      - name: Check the read token is set
+        env:
+          READ_TOKEN_SET: ${{ secrets.HF_STAGING_READ_TOKEN != '' }}
+        run: |
+          if [ "$READ_TOKEN_SET" != true ]; then
+            echo "::error::HF_STAGING_READ_TOKEN is not set"
+            exit 1
+          fi
 
       - name: Resolve the staging repository and branch
         id: target

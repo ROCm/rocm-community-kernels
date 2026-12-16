@@ -7,7 +7,8 @@
 #
 #   target   check the approval gate is in place (scripts/publish_gate.py: the
 #            hf-rocm-community environment exists, with required reviewers and a
-#            branch limit, and HF_TOKEN is only an environment secret), then resolve
+#            branch limit, and HF_TOKEN is only an environment secret) and that
+#            HF_READ_TOKEN is set (whether it is, not its value), then resolve
 #            the upload target (scripts/publish_target.py): the organisation from
 #            the hub_org input or the HUB_ORG variable, the name and version from
 #            build.toml, branch v<version> by default, and the GPUs to test on: each
@@ -120,6 +121,16 @@ jobs:
           fi
           python3 scripts/publish_gate.py --environment-json "$env_json" \
             --write-token-visible "$WRITE_TOKEN_VISIBLE"
+
+      # The download job reads it; fail here rather than after the build and upload.
+      - name: Check the read token is set
+        env:
+          READ_TOKEN_SET: ${{ secrets.HF_READ_TOKEN != '' }}
+        run: |
+          if [ "$READ_TOKEN_SET" != true ]; then
+            echo "::error::HF_READ_TOKEN is not set"
+            exit 1
+          fi
 
       - name: Resolve the Hub repository and branch
         id: target
