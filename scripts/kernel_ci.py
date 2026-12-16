@@ -43,6 +43,7 @@ SCRIPTS = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
+import check_provenance  # noqa: E402
 import check_wrapping  # noqa: E402
 import kernel_api  # noqa: E402
 
@@ -465,12 +466,21 @@ def build_variants(build: Path) -> list[str]:
 
 
 def stage_validate(ctx, kr: KernelRun) -> StageResult:
+    community = (
+        kr.entry.get("rules", "hf" if ctx.args.hf_rules_only else "community")
+        == "community"
+    )
     info, findings = check_wrapping.check_kernel(
         kr.kernel_dir,
-        community=kr.entry.get("rules", "hf" if ctx.args.hf_rules_only else "community")
-        == "community",
+        community=community,
         require_backend=ctx.args.require_backend or None,
     )
+    # AMD's AITER kernels: their vendored AITER sources are exactly ROCm/aiter's at the commit
+    # PROVENANCE.json names (compared with ROCm/aiter itself unless this is a dry run).
+    if community and check_wrapping.is_amd_kernel(kr.kernel_dir.name):
+        findings += check_provenance.check(
+            kr.kernel_dir, None if ctx.dry_run else check_provenance.fetch_raw
+        )
     # AGENTS.md's version rule against the base branch (pull requests: --api-base).
     if getattr(ctx.args, "api_base", None):
         findings += kernel_api.check_against_base(kr.kernel_dir, ctx.args.api_base)
