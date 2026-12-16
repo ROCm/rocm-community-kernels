@@ -63,8 +63,8 @@ In CI, `LOCAL_KERNELS` points `get_kernel()` at the fresh build, so the tests ex
 the loader, variant selection and the package as published. Mark a fast subset (under
 a minute in total) with `@pytest.mark.kernels_ci`; that subset is what
 the GPU test runs (`nix run .#ciTests.<variant>`, or `.#ci-test` for kernel-builder's
-default variant). In this repository test files are named
-`*_test.py`.
+default variant). Test files are named `test_*.py`, as in kernel-builder's template and
+kernels-community, or `*_test.py`: pytest collects both.
 
 ## Kernel versions
 

@@ -41,11 +41,3 @@ repos:
   hooks:
     - id: actionlint
       args: [-shellcheck=, -ignore, 'label ".+" is unknown']
-
-- repo: local
-  hooks:
-  - id: test-file-naming
-    name: Enforce *_test.py naming for tests
-    entry: "Test files must use the *_test.py naming convention, not test_*.py"
-    language: fail
-    files: '(^|/)tests/(.*/)?test_[^/]*\.py$'

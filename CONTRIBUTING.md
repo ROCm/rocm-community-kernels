@@ -50,7 +50,7 @@ building kernels with kernel-builder.
    op names from the build-generated namespace.
 1. Add `tests/`. Tests load the kernel with `get_kernel()`, never by importing it, and
    a fast subset (under a minute) is marked `@pytest.mark.kernels_ci`. Test files are
-   named `*_test.py`.
+   named `test_*.py` (or `*_test.py`; pytest collects both).
 1. Add `CARD.md` from [docs/CARD_TEMPLATE_COMMUNITY.md](docs/CARD_TEMPLATE_COMMUNITY.md)
    (it keeps the "not supported by AMD" notice), a `README.md` with the link to the
    original source, and the licence text as `LICENSE`.
@@ -139,7 +139,7 @@ covered by the licence declared in its `build.toml`.
 ### Code style
 
 The pre-commit hooks (`.pre-commit-config.yaml`) run on every pull request: black for
-Python, mdformat for Markdown, actionlint for workflows, and `*_test.py` test naming.
+Python, mdformat for Markdown, and actionlint for workflows.
 Run them locally with `pre-commit run --all-files`. Otherwise follow the
 [ROCm/TheRock style guides](https://github.com/ROCm/TheRock/tree/main/docs/development/style_guides).
 

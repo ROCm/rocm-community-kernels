@@ -70,7 +70,7 @@ changing `scripts/`, `ci/community.toml` or the workflows.
 
 | Code                  | Meaning                                                       | Fix                                                                                                                                        |
 | --------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tests`               | No `tests/` directory                                         | Add tests (`*_test.py`)                                                                                                                    |
+| `tests`               | No `tests/` directory                                         | Add tests (`test_*.py`)                                                                                                                    |
 | `tests-get-kernel`    | No test loads the kernel with `get_kernel()`                  | `kernels.get_kernel("rocm-community/<kernel>", version=<version>)`, with build.toml's repo id and version; CI points it at the fresh build |
 | `tests-kernels-ci`    | No test is marked `kernels_ci`, so CI's GPU job tests nothing | Mark a fast subset (under a minute in total) `@pytest.mark.kernels_ci`                                                                     |
 | `tests-direct-import` | A test imports the package directly (warning)                 | Load it with `get_kernel()` instead, so tests exercise what users get                                                                      |
