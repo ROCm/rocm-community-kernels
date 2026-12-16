@@ -1,6 +1,6 @@
 ---
 name: lint-community-kernels
-description: Run ROCm/rocm-community-kernels' lint checks exactly as CI's pre-commit job does (black, mdformat, actionlint, whitespace, tabs, YAML/JSON, large files, *_test.py naming), including new untracked files, and fix what is mechanically fixable. Use before every commit in this repository and whenever the "pre-commit / Run hooks" check fails.
+description: Run ROCm/rocm-community-kernels' lint checks exactly as CI's pre-commit job does (black, mdformat, actionlint, whitespace, tabs, YAML/JSON, large files), including new untracked files, and fix what is mechanically fixable. Use before every commit in this repository and whenever the "pre-commit / Run hooks" check fails.
 ---
 
 # Lint the repository
@@ -47,7 +47,6 @@ hook didn't run; CI will still run it.
 | `mdformat`                                                      | Markdown formatting, with GFM tables, front matter and black for Python code blocks. Skips `CARD.md` and the card template, which are Jinja templates | Yes          |
 | `forbid-tabs`                                                   | No tab characters, in any file type, including `.hip`, `.cpp` and `.h`                                                                                | No           |
 | `actionlint`                                                    | GitHub workflow files (shellcheck off; the self-hosted `gfx950` label is allowed)                                                                     | No           |
-| `test-file-naming`                                              | Test files under `tests/` are named `*_test.py`, not `test_*.py`                                                                                      | No           |
 
 ## Fix and report
 
@@ -56,8 +55,6 @@ hook didn't run; CI will still run it.
 1. Fix the report-only failures by hand:
    - **forbid-tabs**: replace tabs with spaces (`expand -t 4 file > tmp && mv tmp file`
      keeps alignment). Kernel sources copied from elsewhere often use tabs.
-   - **test-file-naming**: `git mv tests/test_x.py tests/x_test.py`. Kernels ported
-     from elsewhere often use `test_*.py`.
    - **check-added-large-files**: don't commit build outputs (`build/`, `result*`,
      `*.so`). A source file over 500 kB, such as generated instances, needs a maintainer
      to agree before it goes in. Look for them with `find <kernel> -size +500k`.

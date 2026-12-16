@@ -53,7 +53,7 @@ mv "$K/torch-ext/my_kernel" "$K/torch-ext/${K//-/_}"
 
 Then replace every `my-kernel` with the name and every `my_kernel` with the package
 name, in all the copied files including `tests/my_kernel_test.py` (rename it
-`<package>_test.py`). Set `license` in `build.toml`, add `LICENSE`, and fill in the
+`test_<package>.py` or `<package>_test.py`; pytest collects both). Set `license` in `build.toml`, add `LICENSE`, and fill in the
 README.
 
 Resulting layout (compiled kernel; a Triton kernel has no `torch-ext/torch_binding.*`
@@ -97,7 +97,7 @@ keep these, which CI checks (`scripts/check_wrapping.py`):
 - **Tests** load the kernel with
   `kernels.get_kernel("rocm-community/<name>", version=<version>)` and never import the
   package. Mark a fast subset (under a minute in total) `@pytest.mark.kernels_ci`; that
-  is what CI runs on the GPU. Test files are named `*_test.py`.
+  is what CI runs on the GPU. Test files are named `test_*.py` or `*_test.py`.
 - **The public API** is what `__init__.py` exports (`__all__`). Changing it later,
   including adding to it, needs a `version` bump (AGENTS.md, "Kernel versions").
 
