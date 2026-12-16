@@ -28,6 +28,7 @@ COMMUNITY_DEFAULTS = {
     "reserved-orgs": ["amd", "amd-aiter"],
     "ci-runners": {"gfx950": "linux-rck-mi350-1"},
     "card-notice": "not supported by AMD",
+    "amd-kernel-prefixes": [],
 }
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 REPO_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -393,6 +394,13 @@ def load_community_rules(path: Path = COMMUNITY_CONFIG) -> dict:
     return rules
 
 
+def is_amd_kernel(name: str, rules: dict | None = None) -> bool:
+    """An AMD AITER kernel (ci/community.toml amd-kernel-prefixes): generated and delivered by AMD,
+    with vendored AITER sources that scripts/check_provenance.py checks."""
+    rules = rules or load_community_rules()
+    return any(name.lower().startswith(p) for p in rules.get("amd-kernel-prefixes", []))
+
+
 def _check_community(
     kernel_dir: Path, name: str, repo_id: str | None, rocm_archs: list[str]
 ) -> list[Finding]:
@@ -408,7 +416,18 @@ def _check_community(
                 str(kernel_dir),
             )
         )
-    for prefix in rules["reserved-prefixes"]:
+    amd = is_amd_kernel(kernel_dir.name, rules)
+    if amd and not (kernel_dir / "PROVENANCE.json").is_file():
+        out.append(
+            Finding(
+                "error",
+                "amd-provenance",
+                "an AMD kernel carries PROVENANCE.json: the AITER commit it was generated from and "
+                "each vendored file's sha256 (scripts/check_provenance.py)",
+                str(kernel_dir),
+            )
+        )
+    for prefix in [] if amd else rules["reserved-prefixes"]:
         if name.lower().startswith(prefix) or kernel_dir.name.lower().startswith(
             prefix
         ):

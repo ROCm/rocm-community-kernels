@@ -27,6 +27,8 @@ duties and when a kernel is removed, is in
 - **It is not AITER code.** Kernels from [ROCm/aiter](https://github.com/ROCm/aiter),
   and changes to them, go to AITER, which publishes AMD's own kernels to `amd/*`. The
   `aiter-` name prefix and the `amd` and `amd-aiter` Hub organisations are reserved.
+  The `aiter-*` directories here are AMD's AITER kernels, which AMD generates and delivers
+  ([docs/COMMUNITY_POLICY.md](docs/COMMUNITY_POLICY.md)); don't edit them.
 
 ## How to add a kernel
 
