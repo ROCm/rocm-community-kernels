@@ -118,3 +118,7 @@ These are configured in [ci/community.toml](ci/community.toml) and described in
   kernel on each of them that has a runner in `[ci-runners]` in
   [ci/community.toml](ci/community.toml), and each of those gates the pull request. At
   least one must have a runner.
+- **Toolchain.** `flake.nix` has one input, `kernel-builder` from
+  `github:huggingface/kernels`, and `flake.lock` is committed. Releases are built with
+  what `flake.lock` locks, used as it is, so it may lock only the sources in
+  `flake-sources` in [ci/community.toml](ci/community.toml).

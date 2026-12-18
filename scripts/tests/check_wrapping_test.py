@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -41,6 +42,35 @@ def test_demo():
 """
 
 
+def _github(owner: str, repo: str) -> dict:
+    return {"type": "github", "owner": owner, "repo": repo, "rev": "0" * 40}
+
+
+# A kernel's flake.lock, as `nix flake lock` writes it for the template's flake.nix.
+FLAKE_LOCK = {
+    "nodes": {
+        "kernel-builder": {
+            "inputs": {"nixpkgs": "nixpkgs", "rust-overlay": "rust-overlay"},
+            "locked": _github("huggingface", "kernels"),
+        },
+        "nixpkgs": {"locked": _github("NixOS", "nixpkgs")},
+        "rust-overlay": {
+            "inputs": {"nixpkgs": ["kernel-builder", "nixpkgs"]},
+            "locked": _github("oxalica", "rust-overlay"),
+        },
+        "root": {"inputs": {"kernel-builder": "kernel-builder"}},
+    },
+    "root": "root",
+    "version": 7,
+}
+
+
+def edit_lock(k: Path, edit):
+    lock = json.loads((k / "flake.lock").read_text())
+    edit(lock["nodes"])
+    (k / "flake.lock").write_text(json.dumps(lock))
+
+
 def make_kernel(
     root: Path,
     toml=BUILD_TOML,
@@ -53,6 +83,7 @@ def make_kernel(
     (k / "torch-ext" / "demo_kernel").mkdir(parents=True)
     (k / "tests").mkdir()
     (k / "flake.nix").write_text("{}\n")
+    (k / "flake.lock").write_text(json.dumps(FLAKE_LOCK))
     (k / "build.toml").write_text(toml)
     (k / "README.md").write_text("# demo\n")
     (k / "CARD.md").write_text("# demo\n\nThis kernel is not supported by AMD.\n")
@@ -263,6 +294,41 @@ AITER_SUBMODULE = (
 # Break one thing in an otherwise good kernel; the matching finding must fire.
 BREAKAGES = {
     "flake": (lambda k: (k / "flake.nix").unlink(), "error"),
+    "flake-lock": (lambda k: (k / "flake.lock").unlink(), "error"),
+    "flake-lock-unparseable": (
+        lambda k: (k / "flake.lock").write_text("{"),
+        "error",
+    ),
+    # kernel-builder from a fork
+    "flake-inputs": (
+        lambda k: edit_lock(
+            k,
+            lambda n: n["kernel-builder"].update(locked=_github("someone", "kernels")),
+        ),
+        "error",
+    ),
+    # a second input next to kernel-builder
+    "flake-inputs-extra": (
+        lambda k: edit_lock(
+            k,
+            lambda n: n.update(extra={"locked": _github("NixOS", "nixpkgs")})
+            or n["root"]["inputs"].update(extra="extra"),
+        ),
+        "error",
+    ),
+    # kernel-builder's own input overridden, to a fork or a local path
+    "flake-source": (
+        lambda k: edit_lock(
+            k, lambda n: n["nixpkgs"].update(locked=_github("someone", "nixpkgs"))
+        ),
+        "error",
+    ),
+    "flake-source-path": (
+        lambda k: edit_lock(
+            k, lambda n: n["nixpkgs"].update(locked={"type": "path", "path": "/x"})
+        ),
+        "error",
+    ),
     "build-toml": (lambda k: (k / "build.toml").unlink(), "error"),
     "build-toml-unparseable": (
         lambda k: (k / "build.toml").write_text("[general\n"),
@@ -336,6 +402,9 @@ BREAKAGES = {
     ),
 }
 EXPECTED_CODE = {
+    "flake-lock-unparseable": "flake-lock",
+    "flake-inputs-extra": "flake-inputs",
+    "flake-source-path": "flake-source",
     "build-toml-unparseable": "build-toml",
     "framework-two": "framework",
     "aiter-code-submodule": "aiter-code",
@@ -412,3 +481,31 @@ def test_card_is_next_to_build_toml(tmp_path):
         _, findings = check_wrapping.check_kernel(k, community=community)
         found = codes(findings) | codes(findings, "warning")
         assert not {"card-notice", "card"} & found
+
+
+def test_flake_lock_is_a_community_rule(tmp_path):
+    k = make_kernel(tmp_path)
+    (k / "flake.lock").unlink()
+    _, findings = check_wrapping.check_kernel(k, community=False)
+    assert not {"flake-lock", "flake-inputs", "flake-source"} & codes(findings)
+
+
+def test_flake_sources_cover_kernel_builder():
+    """Kernels lock the kernel-builder the repository's flake.lock pins, or one like
+    it: every source it brings must be in flake-sources, or kernels that update to it
+    fail validation. When this fails after a kernel-builder update, add the source."""
+    lock = json.loads((Path(__file__).resolve().parents[2] / "flake.lock").read_text())
+    nodes = lock["nodes"]
+    allowed = {
+        s.lower() for s in check_wrapping.load_community_rules()["flake-sources"]
+    }
+    seen, todo = set(), [nodes[lock["root"]]["inputs"]["kernels"]]
+    while todo:
+        name = todo.pop()
+        if not isinstance(name, str) or name in seen:
+            continue  # a list is a `follows`, to a node reached anyway
+        seen.add(name)
+        source = check_wrapping._locked_source(nodes[name]["locked"])
+        assert source.lower() in allowed, f"{name}: {source} not in flake-sources"
+        todo += nodes[name].get("inputs", {}).values()
+    assert "kernels" in seen and len(seen) > 1

@@ -5,7 +5,8 @@ with a Hub repo id, a Python package that only imports itself relatively, ops
 registered under the build-generated namespace, and tests that load the kernel
 through `get_kernel()` with a `kernels_ci` subset. `--community` adds the rules for
 ROCm/rocm-community-kernels from ci/community.toml: the community Hub
-organisation, no AITER code, no AMD-reserved names, and the card notice.
+organisation, no AITER code, no AMD-reserved names, the card notice, and a
+flake.lock that locks kernel-builder and only the sources listed there.
 
 Exit status is 1 if any kernel has an error.
 """
@@ -31,6 +32,14 @@ COMMUNITY_DEFAULTS = {
     "amd-kernel-prefixes": [],
     "amd-card-notice": "https://github.com/ROCm/aiter/issues",
     "amd-hub-org": "amd",
+    "flake-sources": [
+        "huggingface/kernels",
+        "NixOS/nixpkgs",
+        "numtide/flake-utils",
+        "nix-systems/default",
+        "oxalica/rust-overlay",
+        "edolstra/flake-compat",
+    ],
 }
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 REPO_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -403,6 +412,89 @@ def is_amd_kernel(name: str, rules: dict | None = None) -> bool:
     return any(name.lower().startswith(p) for p in rules.get("amd-kernel-prefixes", []))
 
 
+def _locked_source(locked: dict) -> str:
+    """Where a flake.lock node comes from, as flake-sources names it (owner/repo)
+    for GitHub, or its type and location otherwise."""
+    if locked.get("type") == "github":
+        return f"{locked.get('owner', '')}/{locked.get('repo', '')}"
+    where = locked.get("url") or locked.get("path") or ""
+    return f"{locked.get('type', 'unknown')}:{where}"
+
+
+def _check_flake_lock(kernel_dir: Path, sources: list[str]) -> list[Finding]:
+    """Releases are built with the toolchain the kernel's flake.lock locks (kernel_ci.py
+    builds with --no-update-lock-file), so it must exist, have the one input the
+    template has, kernel-builder from huggingface/kernels, and lock only GitHub
+    sources in flake-sources: kernel-builder and the inputs it brings."""
+    lock = kernel_dir / "flake.lock"
+    if not (kernel_dir / "flake.nix").is_file():
+        return []  # reported as `flake`
+    if not lock.is_file():
+        return [
+            Finding(
+                "error",
+                "flake-lock",
+                "flake.lock is missing: run `nix flake lock` and commit it (the builds "
+                "use it as it is, and it pins the toolchain releases are built with)",
+                str(lock),
+            )
+        ]
+    try:
+        data = json.loads(lock.read_text(encoding="utf-8"))
+        nodes = dict(data["nodes"])
+        root = data["root"]
+        inputs = dict(nodes[root].get("inputs", {}))
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        return [
+            Finding(
+                "error", "flake-lock", f"flake.lock does not parse: {e!r}", str(lock)
+            )
+        ]
+    out = []
+    builder = inputs.get("kernel-builder")
+    builder_node = nodes.get(builder) if isinstance(builder, str) else None
+    if set(inputs) != {"kernel-builder"}:
+        out.append(
+            Finding(
+                "error",
+                "flake-inputs",
+                f"the flake's inputs are {sorted(inputs)}: a kernel's flake has one, "
+                "kernel-builder (see the add-community-kernel template)",
+                str(lock),
+            )
+        )
+    elif (
+        not isinstance(builder_node, dict)
+        or _locked_source(builder_node.get("locked", {})).lower()
+        != "huggingface/kernels"
+    ):
+        out.append(
+            Finding(
+                "error",
+                "flake-inputs",
+                "kernel-builder must come from github:huggingface/kernels",
+                str(lock),
+            )
+        )
+    allowed = {s.lower() for s in sources}
+    for name, node in sorted(nodes.items()):
+        if name == root:
+            continue
+        locked = node.get("locked", {}) if isinstance(node, dict) else {}
+        source = _locked_source(locked if isinstance(locked, dict) else {})
+        if source.lower() not in allowed:
+            out.append(
+                Finding(
+                    "error",
+                    "flake-source",
+                    f"flake.lock input {name!r} comes from {source}, which isn't in "
+                    "flake-sources in ci/community.toml",
+                    str(lock),
+                )
+            )
+    return out
+
+
 def _check_community(
     kernel_dir: Path, name: str, repo_id: str | None, rocm_archs: list[str]
 ) -> list[Finding]:
@@ -418,6 +510,7 @@ def _check_community(
                 str(kernel_dir),
             )
         )
+    out += _check_flake_lock(kernel_dir, rules["flake-sources"])
     amd = is_amd_kernel(kernel_dir.name, rules)
     if amd and not (kernel_dir / "PROVENANCE.json").is_file():
         out.append(

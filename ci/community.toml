@@ -33,6 +33,19 @@ amd-hub-org = "amd"
 # docs/CARD_TEMPLATE_COMMUNITY.md.
 card-notice = "not supported by AMD"
 
+# The GitHub repositories (owner/repo) a kernel's flake.lock may lock: kernel-builder
+# and the inputs it brings. Releases are built with whatever a kernel's flake.lock
+# locks, so a new source is added here in a pull request. When kernel-builder gains
+# an input, the repository's own flake.lock test says which one to add.
+flake-sources = [
+  "huggingface/kernels",
+  "NixOS/nixpkgs",
+  "numtide/flake-utils",
+  "nix-systems/default",
+  "oxalica/rust-overlay",
+  "edolstra/flake-compat",
+]
+
 # The GPUs CI tests on, and the runner (its runs-on label) for each. A kernel is
 # tested on, and its pull requests gated by, each GPU in its rocm-archs listed here;
 # at least one must be. Adding hardware is a line here (see ci/README.md for what a

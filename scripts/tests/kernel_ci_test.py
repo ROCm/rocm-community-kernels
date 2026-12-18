@@ -1,3 +1,4 @@
+import ast
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -60,6 +61,11 @@ def test_kfd_gfx_names(tmp_path):
 
 NOARCH_KERNEL = {
     "flake.nix": "{}\n",
+    "flake.lock": (
+        '{"nodes": {"kernel-builder": {"locked": {"type": "github", '
+        '"owner": "huggingface", "repo": "kernels"}}, '
+        '"root": {"inputs": {"kernel-builder": "kernel-builder"}}}, "root": "root"}\n'
+    ),
     "build.toml": (
         '[general]\nname = "demo"\nversion = 1\nedition = 6\nlicense = "MIT"\n'
         'backends = ["rocm"]\n\n[general.hub]\nrepo-id = "rocm-community/demo"\n\n'
@@ -540,3 +546,25 @@ def test_ci_test_prefers_a_built_cached_variant(tmp_path, monkeypatch):
     assert (
         kernel_ci.ci_test_attr(ctx, kr, log) == ".#ciTests.torch210-rocm71-x86_64-linux"
     )
+
+
+def test_kernel_nix_commands_use_the_lock_as_it_is():
+    """Every `nix build` and `nix eval` of a kernel passes LOCKED
+    (--no-update-lock-file), so the flake.lock check_wrapping.py checks is the
+    toolchain that's built: a flake.nix asking for something else fails."""
+    assert kernel_ci.LOCKED == ["--no-update-lock-file"]
+    tree = ast.parse(Path(kernel_ci.__file__).read_text())
+    commands = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.List)
+        and len(node.elts) >= 2
+        and [getattr(e, "value", None) for e in node.elts[:2]]
+        in (["nix", "build"], ["nix", "eval"])
+    ]
+    assert len(commands) == 5
+    for cmd in commands:
+        assert any(
+            isinstance(e, ast.Starred) and getattr(e.value, "id", "") == "LOCKED"
+            for e in cmd.elts
+        ), f"line {cmd.lineno}: no *LOCKED"
