@@ -119,8 +119,10 @@ These are configured in [ci/community.toml](ci/community.toml) and described in
   [ci/community.toml](ci/community.toml), and each of those gates the pull request. At
   least one must have a runner.
 - **Toolchain.** `flake.nix` is the `add-community-kernel` template's (only comments and
-  the description may differ), and `flake.lock` is committed and locks exactly the
-  kernel-builder the repository's own `flake.lock` pins. Releases are built with what
-  `flake.lock` locks, used as it is. To update it, run `nix flake update kernel-builder`
-  in the kernel's directory; to move to a newer kernel-builder, the repository's pin
-  and the template change first, in their own pull request.
+  the description may differ), with a `github:huggingface/kernels` URL, and `flake.lock`
+  is committed. Releases are built with what `flake.lock` locks, used as it is. Each
+  kernel locks its own kernel-builder and moves when its maintainers re-lock it
+  (`nix flake update kernel-builder`), but it must be a commit Hugging Face published
+  (in the history of `main`, or of the branch or tag the URL names), with what it
+  brings locked as kernel-builder's own `flake.lock` locks it. CI checks both with
+  GitHub.

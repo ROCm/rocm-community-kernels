@@ -6,8 +6,8 @@ registered under the build-generated namespace, and tests that load the kernel
 through `get_kernel()` with a `kernels_ci` subset. `--community` adds the rules for
 ROCm/rocm-community-kernels from ci/community.toml: the community Hub
 organisation, no AITER code, no AMD-reserved names, the card notice, and a
-kernel flake that is the template's and locks exactly the kernel-builder the
-repository's flake.lock pins.
+kernel flake that is the template's and locks a kernel-builder commit Hugging Face
+published, with what it brings locked as kernel-builder itself locks it.
 
 Exit status is 1 if any kernel has an error.
 """
@@ -16,19 +16,23 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import json
+import os
 import re
 import sys
 import tomllib
+import urllib.error
+import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COMMUNITY_CONFIG = REPO_ROOT / "ci" / "community.toml"
-# The kernel-builder the repository pins, reviewed: kernels build with exactly this one.
-PINNED_FLAKE = REPO_ROOT / "flake.nix"
-PINNED_LOCK = REPO_ROOT / "flake.lock"
-PINNED_INPUT = "kernels"  # its input name in the repository's flake
+# Each kernel locks its own kernel-builder, from this repository on GitHub: a commit in
+# the history of its main branch, or of the branch or tag the kernel locks it from.
+KERNEL_BUILDER = ("huggingface", "kernels")
+KERNEL_BUILDER_API = "https://api.github.com/repos/huggingface/kernels"
 # A kernel's flake.nix, as _flake_shape() reduces the add-community-kernel template:
 # no comments, no description, no whitespace, every string "S". Anything more could
 # fetch a toolchain that flake.lock doesn't show (builtins.fetchTarball, getFlake).
@@ -477,21 +481,119 @@ def _locked_tree(lock: dict, name: str, path: tuple = ()) -> dict:
     }
 
 
+@functools.lru_cache(maxsize=None)
+def _kernel_builder_api(path: str, raw: bool = False) -> str:
+    """GET from kernel-builder's repository on GitHub (cached). With GH_TOKEN or
+    GITHUB_TOKEN set, authenticated: the anonymous rate limit is low."""
+    accept = "application/vnd.github.raw" if raw else "application/vnd.github+json"
+    req = urllib.request.Request(
+        f"{KERNEL_BUILDER_API}/{path}",
+        headers={"Accept": accept, "User-Agent": "rocm-community-kernels"},
+    )
+    if token := os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"):
+        req.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read().decode()
+
+
+GITHUB_REF = re.compile(r"^[A-Za-z0-9._/-]+$")
+SHA = re.compile(r"^[0-9a-f]{40}$")
+# What a github node of flake.lock may hold: anything else (`host`, a query, ...)
+# could change where it comes from.
+LOCKED_KEYS = {"type", "owner", "repo", "rev", "narHash", "lastModified"}
+ORIGINAL_KEYS = {"type", "owner", "repo", "ref", "rev"}
+
+
+def _is_kernel_builder(node: dict, keys: set[str]) -> bool:
+    return (
+        isinstance(node, dict)
+        and set(node) <= keys
+        and node.get("type") == "github"
+        and (str(node.get("owner")).lower(), str(node.get("repo")).lower())
+        == KERNEL_BUILDER
+    )
+
+
+def _url_of(original: dict) -> str:
+    """The flake URL a github `original` was locked from, as flake.nix writes it."""
+    url = f"github:{original['owner']}/{original['repo']}"
+    ref = original.get("ref") or original.get("rev")
+    return f"{url}/{ref}" if ref else url
+
+
+def _is_upstream_ref(ref: str) -> bool:
+    """Whether `ref` is a branch or tag of upstream's repository. Only those count: in
+    a compare URL a commit hash (a fork's, compared with itself) or a pull request's
+    ref (anyone's) would resolve too."""
+    for kind in ("heads", "tags"):
+        try:
+            _kernel_builder_api(f"git/ref/{kind}/{ref}")
+            return True
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+    return False
+
+
+def _upstream_problem(rev: str, ref: str | None, inputs: dict) -> str | None:
+    """Why kernel-builder at `rev`, with `inputs` locked under it, isn't what Hugging
+    Face published: None if it is. Raises OSError when GitHub can't be asked.
+
+    GitHub serves a fork's commits under the upstream name too, so the commit must be
+    in the history of upstream's main, or of the upstream branch or tag the kernel
+    locks it from (_is_upstream_ref). And what it brings
+    must be locked exactly as kernel-builder's own flake.lock at that commit locks it,
+    so no input is overridden."""
+    bases = ["main"]
+    if ref and ref != "main" and _is_upstream_ref(ref):
+        bases.append(ref)
+    for base in bases:
+        try:
+            cmp = json.loads(_kernel_builder_api(f"compare/{rev}...{base}"))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:  # no such commit or ref upstream
+                continue
+            raise
+        if cmp.get("behind_by") == 0:  # base contains rev
+            break
+    else:
+        where = " or ".join(bases)
+        return (
+            f"kernel-builder {rev} isn't in the history of huggingface/kernels' "
+            f"{where} (a commit from a fork, served under the upstream name?)"
+        )
+    upstream = json.loads(_kernel_builder_api(f"contents/flake.lock?ref={rev}", True))
+    root = upstream["nodes"][upstream["root"]]
+    expected = {
+        k: _locked_tree(upstream, _resolve(upstream, r))
+        for k, r in sorted(dict(root.get("inputs", {})).items())
+    }
+    if inputs != expected:
+        return (
+            "what kernel-builder brings isn't locked as kernel-builder's own "
+            f"flake.lock at {rev} locks it (an overridden input?)"
+        )
+    return None
+
+
 def _check_flake(kernel_dir: Path) -> list[Finding]:
     """Releases are built with the toolchain the kernel's flake locks, and the builds
-    use flake.lock as it is (kernel_ci.py: --no-update-lock-file). So the toolchain must
-    be the one the repository pins, which review has seen: flake.nix is the template's,
-    with the repository's kernel-builder URL, and flake.lock locks kernel-builder, and
-    everything it brings, exactly as the repository's flake.lock does. Comparing what
-    is locked, not who owns it, also catches a commit from a fork served under the
-    upstream name, another `host`, and an overridden input."""
+    use flake.lock as it is (kernel_ci.py: --no-update-lock-file). Each kernel locks
+    its own kernel-builder, and moves when its maintainers re-lock it. It must be what
+    Hugging Face published, with nothing swapped in under it:
+    - flake.nix is the template's, so nothing is fetched outside flake.lock, with a
+      github:huggingface/kernels URL that flake.lock was locked from;
+    - kernel-builder is a huggingface/kernels commit on GitHub, from no other host;
+    - that commit is upstream's, not a fork's served under its name, and what it
+      brings is locked as its own flake.lock locks it (both asked of GitHub: in CI a
+      failure to ask is an error, elsewhere a warning)."""
     nix, lock = kernel_dir / "flake.nix", kernel_dir / "flake.lock"
     if not nix.is_file():
         return []  # reported as `flake`
     out = []
 
-    def err(code, msg, path):
-        out.append(Finding("error", code, msg, str(path)))
+    def err(code, msg, path, level="error"):
+        out.append(Finding(level, code, msg, str(path)))
 
     text = nix.read_text(encoding="utf-8", errors="replace")
     if _flake_shape(text) != FLAKE_SHAPE:
@@ -502,16 +604,14 @@ def _check_flake(kernel_dir: Path) -> list[Finding]:
             "doesn't show",
             nix,
         )
-    pinned_text = (
-        PINNED_FLAKE.read_text(encoding="utf-8") if PINNED_FLAKE.is_file() else ""
-    )
-    pinned_url = _flake_url(pinned_text, PINNED_INPUT)
     url = _flake_url(text, "kernel-builder")
-    if pinned_url and url != pinned_url:
+    if not url or not re.fullmatch(
+        r"github:huggingface/kernels(/[A-Za-z0-9._/-]+)?", url
+    ):
         err(
             "flake-nix",
-            f"kernel-builder.url must be the repository's, {pinned_url!r} (flake.nix "
-            f"at the repository root), not {url!r}",
+            "kernel-builder.url must be github:huggingface/kernels, optionally with "
+            f"/<branch, tag or commit>; not {url!r}",
             nix,
         )
     if not lock.is_file():
@@ -533,27 +633,53 @@ def _check_flake(kernel_dir: Path) -> list[Finding]:
                 lock,
             )
             return out
-        tree = _locked_tree(data, _resolve(data, inputs["kernel-builder"]))
+        name = _resolve(data, inputs["kernel-builder"])
+        node = data["nodes"][name]
+        tree = _locked_tree(data, name)
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         err("flake-lock", f"flake.lock does not parse: {e!r}", lock)
         return out
-    try:
-        pinned = json.loads(PINNED_LOCK.read_text(encoding="utf-8"))
-        pinned_root = pinned["nodes"][pinned["root"]]["inputs"][PINNED_INPUT]
-        expected = _locked_tree(pinned, _resolve(pinned, pinned_root))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-        err(
-            "flake-pin", f"can't read the repository's pin ({PINNED_LOCK}): {e!r}", lock
-        )
-        return out
-    if tree != expected:
-        rev = (expected.get("locked") or {}).get("rev", "?")
+    locked, original = tree["locked"], tree["original"]
+    if (
+        not _is_kernel_builder(locked, LOCKED_KEYS)
+        or not SHA.match(str(locked.get("rev")))
+        or not _is_kernel_builder(original, ORIGINAL_KEYS)
+        or not GITHUB_REF.match(str(original.get("ref") or original.get("rev") or "x"))
+        or node.get("flake", True) is not True
+    ):
         err(
             "flake-pin",
-            "flake.lock doesn't lock the kernel-builder the repository pins "
-            f"(huggingface/kernels {rev}, with the inputs it locks): with flake.nix's "
-            "kernel-builder.url as the repository's, run `nix flake update "
-            "kernel-builder` and commit flake.lock",
+            "flake.lock must lock kernel-builder as a huggingface/kernels commit on "
+            f"GitHub, from no other host (locked: {locked!r})",
+            lock,
+        )
+        return out
+    if url and _url_of(original) != url:
+        err(
+            "flake-lock",
+            f"flake.lock is out of date with flake.nix: it was locked from "
+            f"{_url_of(original)!r}, flake.nix says {url!r}; run `nix flake lock`",
+            lock,
+        )
+        return out
+    rev = locked["rev"]
+    try:
+        problem = _upstream_problem(rev, original.get("ref"), tree["inputs"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
+        err(
+            "flake-pin",
+            f"couldn't check kernel-builder {rev} against GitHub ({e!r})"
+            + ("; CI must" if in_ci else "; CI will"),
+            lock,
+            "error" if in_ci else "warning",
+        )
+        return out
+    if problem:
+        err(
+            "flake-pin",
+            f"{problem}: run `nix flake lock` from the template's flake.nix (or "
+            "`nix flake update kernel-builder`) and commit flake.lock",
             lock,
         )
     return out

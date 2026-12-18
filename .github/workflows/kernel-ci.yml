@@ -106,11 +106,14 @@ jobs:
 
       # On a pull request, also AGENTS.md's version rule: a public API change without
       # the version bump it needs fails (scripts/kernel_api.py, against the base).
+      # check_wrapping.py asks GitHub whether each kernel's kernel-builder commit is
+      # upstream's; the job's read-only token raises the anonymous rate limit.
       - name: Check how each kernel is wrapped
         if: needs.changes.outputs.kernels != '[]'
         env:
           KERNELS: ${{ needs.changes.outputs.kernels }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           args=()
           for k in $(python3 -c 'import json, os; print(" ".join(json.loads(os.environ["KERNELS"])))'); do

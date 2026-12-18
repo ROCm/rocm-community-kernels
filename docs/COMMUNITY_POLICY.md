@@ -21,9 +21,10 @@ AMD repository maintainers check the rest in review.
 A kernel is accepted when:
 
 - it is useful to ROCm users, builds for ROCm with kernel-builder, and passes its tests
-  on an AMD GPU in CI. It builds with the kernel-builder this repository pins, through
-  the template's `flake.nix` and a committed `flake.lock`, so every release is built
-  with a toolchain that has been reviewed;
+  on an AMD GPU in CI. It builds through the template's `flake.nix` and a committed
+  `flake.lock`, with a kernel-builder Hugging Face published and nothing swapped in
+  under it, so every release is built with a known toolchain. Each kernel moves to a
+  newer kernel-builder when its maintainers re-lock it;
 - it has at least one named maintainer;
 - its licence allows redistribution as a built binary, is declared in `build.toml`,
   and ships with the kernel. Code compiled from other projects carries their licence
