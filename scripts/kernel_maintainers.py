@@ -20,9 +20,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from changed_kernels import REPO_ROOT, all_kernels  # noqa: E402
+from check_wrapping import is_amd_kernel  # noqa: E402
 
 REGISTRY = Path(".github/kernel-maintainers.json")
 HANDLE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+# AMD's AITER kernels may name a team, ORG/TEAM (e.g. ROCm/team_aiter): they are supported the
+# way AITER is, not by one person.
+TEAM = re.compile(
+    r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+)
 
 
 def check(root: Path) -> list[str]:
@@ -43,9 +49,16 @@ def check(root: Path) -> list[str]:
         if not isinstance(handles, list) or not handles:
             problems.append(f"{k}: needs a list of at least one GitHub handle")
         elif bad := [
-            h for h in handles if not isinstance(h, str) or not HANDLE.match(h)
+            h
+            for h in handles
+            if not isinstance(h, str)
+            or not (HANDLE.match(h) or (is_amd_kernel(k) and TEAM.match(h)))
         ]:
-            problems.append(f"{k}: not GitHub handles (write them without @): {bad}")
+            problems.append(
+                f"{k}: not GitHub handles (write them without @"
+                + ("; or a team as ORG/TEAM" if is_amd_kernel(k) else "")
+                + f"): {bad}"
+            )
     return problems
 
 

@@ -43,8 +43,13 @@ in [ci/community.toml](../ci/community.toml)). They are the exception to the rul
   against ROCm/aiter (`scripts/check_provenance.py`).
 - They are never edited here. A change is made at the source and delivered again by a
   new pull request, so the formatting hooks skip them.
-- They follow every other rule: the community organisation, a card, maintainers, Kernel
-  CI, Hub staging and the publish approval.
+- They are supported the way AITER is, not as community kernels. Their card says to report
+  problems at [ROCm/aiter issues](https://github.com/ROCm/aiter/issues) (`amd-card-notice`)
+  instead of "not supported by AMD", and their maintainer in
+  `.github/kernel-maintainers.json` may be a team, such as `ROCm/team_aiter`, so support
+  doesn't depend on one person.
+- They follow every other rule: the community organisation, a card, Kernel CI, Hub staging
+  and the publish approval.
 
 ## Review
 

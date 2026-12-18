@@ -19,6 +19,11 @@ reserved-orgs = ["amd", "amd-aiter"]
 # files its PROVENANCE.json lists from ROCm/aiter (scripts/check_provenance.py). The AMD
 # maintainers own them (CODEOWNERS), so only they approve changes to them.
 amd-kernel-prefixes = ["aiter-"]
+# AMD's AITER kernels are supported the way AITER is, so their card carries this instead of the
+# "not supported by AMD" notice: where to report problems.
+amd-card-notice = "https://github.com/ROCm/aiter/issues"
+# They may name a GitHub team (ORG/TEAM) in .github/kernel-maintainers.json, such as the AITER
+# team, so their support doesn't depend on one person.
 
 # Every kernel's CARD.md (the Hub page) must carry this notice; see
 # docs/CARD_TEMPLATE_COMMUNITY.md.

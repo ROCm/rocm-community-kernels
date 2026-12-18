@@ -105,7 +105,8 @@ These are configured in [ci/community.toml](ci/community.toml) and described in
   See "AMD's AITER kernels" in [docs/COMMUNITY_POLICY.md](docs/COMMUNITY_POLICY.md).
 - **Card notice.** `CARD.md` says the kernel is not supported by AMD (it becomes the Hub
   page; a `README.md` doesn't);
-  start from [docs/CARD_TEMPLATE_COMMUNITY.md](docs/CARD_TEMPLATE_COMMUNITY.md).
+  start from [docs/CARD_TEMPLATE_COMMUNITY.md](docs/CARD_TEMPLATE_COMMUNITY.md). AMD's
+  `aiter-*` kernels point to ROCm/aiter issues instead.
 - **Licence.** `license` in `build.toml`, and the licence text in the kernel's
   directory.
 - **Maintainers.** Every kernel has at least one maintainer (a GitHub handle) in

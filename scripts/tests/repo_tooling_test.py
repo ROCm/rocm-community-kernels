@@ -98,6 +98,18 @@ def test_maintainers_problems(tmp_path):
     assert "gone: in .github/kernel-maintainers.json but there is no kernel" in problems
 
 
+def test_maintainers_team_for_amd_kernels(tmp_path):
+    """AMD's AITER kernels (ci/community.toml amd-kernel-prefixes) may name a team, ORG/TEAM;
+    community kernels name people."""
+    add_kernel(tmp_path, "aiter-alpha")
+    add_kernel(tmp_path, "beta")
+    write_registry(
+        tmp_path, {"aiter-alpha": ["ROCm/team_aiter"], "beta": ["ROCm/team_aiter"]}
+    )
+    problems = kernel_maintainers.check(tmp_path)
+    assert len(problems) == 1 and problems[0].startswith("beta: not GitHub handles")
+
+
 def test_publish_target_defaults(tmp_path):
     add_kernel(tmp_path, "alpha", version=1)
     t = publish_target.target(tmp_path, "alpha", "rocm-kernels-test")

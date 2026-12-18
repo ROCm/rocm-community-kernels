@@ -149,6 +149,11 @@ def test_amd_kernels(tmp_path, monkeypatch):
     assert "amd-provenance" in codes(f) and "reserved-name" not in codes(f)
     (k / "PROVENANCE.json").write_text("{}\n")
     _, f = check_wrapping.check_kernel(k, community=True)
+    assert codes(f) == {"card-notice"}  # an AMD card says where AITER support is
+    (k / "CARD.md").write_text(
+        "# demo\n\nReport problems at https://github.com/ROCm/aiter/issues.\n"
+    )
+    _, f = check_wrapping.check_kernel(k, community=True)
     assert codes(f) == set()
     (k / "build.toml").write_text(
         toml.replace("rocm-community/aiter-demo", "amd/aiter-demo")

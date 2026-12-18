@@ -29,6 +29,7 @@ COMMUNITY_DEFAULTS = {
     "ci-runners": {"gfx950": "linux-rck-mi350-1"},
     "card-notice": "not supported by AMD",
     "amd-kernel-prefixes": [],
+    "amd-card-notice": "https://github.com/ROCm/aiter/issues",
 }
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 REPO_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -472,15 +473,20 @@ def _check_community(
     # The Hub page is made from CARD.md only (kernel-builder fill-card, then upload as
     # README.md); a README.md never reaches the Hub, so it can't carry the notice.
     card = card_path(kernel_dir)
-    notice = rules["card-notice"]
+    # AMD's AITER kernels are supported the way AITER is: their card says where (amd-card-notice).
+    notice = rules["amd-card-notice"] if amd else rules["card-notice"]
     if not card.is_file():
         out.append(
             Finding(
                 "error",
                 "card-notice",
                 f"no CARD.md next to build.toml: the Hub page is made from it, and it "
-                f"must say the kernel is {notice!r} "
-                "(start from docs/CARD_TEMPLATE_COMMUNITY.md)",
+                + (
+                    f"must point to {notice!r} for support"
+                    if amd
+                    else f"must say the kernel is {notice!r} "
+                    "(start from docs/CARD_TEMPLATE_COMMUNITY.md)"
+                ),
                 str(card.parent),
             )
         )
@@ -489,8 +495,12 @@ def _check_community(
             Finding(
                 "error",
                 "card-notice",
-                f"CARD.md must say the kernel is {notice!r} "
-                "(see docs/CARD_TEMPLATE_COMMUNITY.md)",
+                (
+                    f"CARD.md must point to {notice!r} for support"
+                    if amd
+                    else f"CARD.md must say the kernel is {notice!r} "
+                    "(see docs/CARD_TEMPLATE_COMMUNITY.md)"
+                ),
                 str(card),
             )
         )

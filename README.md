@@ -9,7 +9,9 @@ Community GPU kernels for ROCm, built and tested on AMD GPUs and published to th
 > builds, tests and publishes them, but **these kernels are not supported by AMD**.
 > Report problems with a kernel to its maintainers (see
 > [`.github/kernel-maintainers.json`](.github/kernel-maintainers.json)). AMD's own
-> kernels are published from [ROCm/aiter](https://github.com/ROCm/aiter).
+> kernels are published from [ROCm/aiter](https://github.com/ROCm/aiter). The exception is the
+> `aiter-*` kernels, which AMD packages from ROCm/aiter and which are supported the way AITER is
+> ([docs/COMMUNITY_POLICY.md](docs/COMMUNITY_POLICY.md#amds-aiter-kernels)).
 
 ## Status
 
