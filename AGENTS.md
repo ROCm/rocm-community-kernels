@@ -110,7 +110,8 @@ These are configured in [ci/community.toml](ci/community.toml) and described in
 - **Licence.** `license` in `build.toml`, and the licence text in the kernel's
   directory.
 - **Maintainers.** Every kernel has at least one maintainer (a GitHub handle) in
-  `.github/kernel-maintainers.json`.
+  `.github/kernel-maintainers.json`. AMD's `aiter-*` kernels may name a team instead, as
+  `ORG/TEAM` (the AITER team, `ROCm/team_aiter`).
 - **Architectures.** `rocm-archs` lists the GPUs the kernel supports, which are the
   GPUs it has been tested on; Triton (noarch) kernels list them too, as `rocm_archs`
   in `[torch-noarch]` (kernel-builder reads the underscore form there). CI tests the

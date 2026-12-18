@@ -22,6 +22,9 @@ amd-kernel-prefixes = ["aiter-"]
 # AMD's AITER kernels are supported the way AITER is, so their card carries this instead of the
 # "not supported by AMD" notice: where to report problems.
 amd-card-notice = "https://github.com/ROCm/aiter/issues"
+# AMD's AITER kernels publish to AMD's own Hub organisation (their repo-id is amd/<name>), not to
+# hub-org, with a write token for it in the hf-amd environment (scripts/publish_target.py).
+amd-hub-org = "amd"
 # They may name a GitHub team (ORG/TEAM) in .github/kernel-maintainers.json, such as the AITER
 # team, so their support doesn't depend on one person.
 

@@ -138,33 +138,46 @@ def test_community_rules(tmp_path, monkeypatch):
 
 
 def test_amd_kernels(tmp_path, monkeypatch):
-    """AMD's AITER kernels (amd-kernel-prefixes) may use the reserved name, in the community org,
-    and must carry PROVENANCE.json; the reserved organisations stay reserved."""
+    """AMD's AITER kernels (amd-kernel-prefixes) may use the reserved name, publish to AMD's
+    organisation (amd-hub-org), carry PROVENANCE.json, and point to AITER's support on their card
+    (never the community "not supported by AMD" notice)."""
     rules = {**check_wrapping.COMMUNITY_DEFAULTS, "amd-kernel-prefixes": ["aiter-"]}
     monkeypatch.setattr(check_wrapping, "load_community_rules", lambda: rules)
-    toml = BUILD_TOML.replace("demo-kernel", "aiter-demo")
+    toml = BUILD_TOML.replace("rocm-community/demo-kernel", "amd/aiter-demo").replace(
+        '"demo-kernel"', '"aiter-demo"'
+    )
     k = make_kernel(tmp_path, toml=toml, name="aiter-demo")
     (k / "torch-ext" / "demo_kernel").rename(k / "torch-ext" / "aiter_demo")
     _, f = check_wrapping.check_kernel(k, community=True)
     assert "amd-provenance" in codes(f) and "reserved-name" not in codes(f)
     (k / "PROVENANCE.json").write_text("{}\n")
     _, f = check_wrapping.check_kernel(k, community=True)
-    assert codes(f) == {"card-notice"}  # an AMD card says where AITER support is
+    assert codes(f) == {
+        "card-notice"
+    }  # the community card: AMD's says where AITER support is
     (k / "CARD.md").write_text(
         "# demo\n\nReport problems at https://github.com/ROCm/aiter/issues.\n"
     )
     _, f = check_wrapping.check_kernel(k, community=True)
     assert codes(f) == set()
-    (k / "build.toml").write_text(
-        toml.replace("rocm-community/aiter-demo", "amd/aiter-demo")
+    # Both notices: still wrong, the card can't also say "not supported by AMD".
+    (k / "CARD.md").write_text(
+        "# demo\n\nNot supported by AMD. https://github.com/ROCm/aiter/issues\n"
     )
     _, f = check_wrapping.check_kernel(k, community=True)
-    assert "reserved-org" in codes(f)
-    # Not an AMD kernel: the prefix stays reserved.
+    assert codes(f) == {"card-notice"}
+    (k / "CARD.md").write_text("https://github.com/ROCm/aiter/issues\n")
+    # In the community organisation: wrong for an AMD kernel.
+    (k / "build.toml").write_text(
+        toml.replace("amd/aiter-demo", "rocm-community/aiter-demo")
+    )
+    _, f = check_wrapping.check_kernel(k, community=True)
+    assert codes(f) == {"community-org"}
+    # Not an AMD kernel: the prefix and the organisation stay reserved.
     rules["amd-kernel-prefixes"] = []
     (k / "build.toml").write_text(toml)
     _, f = check_wrapping.check_kernel(k, community=True)
-    assert "reserved-name" in codes(f)
+    assert {"reserved-name", "reserved-org"} <= codes(f)
 
 
 def test_community_org_and_name(tmp_path):

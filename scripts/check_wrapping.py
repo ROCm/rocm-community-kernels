@@ -30,6 +30,7 @@ COMMUNITY_DEFAULTS = {
     "card-notice": "not supported by AMD",
     "amd-kernel-prefixes": [],
     "amd-card-notice": "https://github.com/ROCm/aiter/issues",
+    "amd-hub-org": "amd",
 }
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 REPO_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -442,7 +443,9 @@ def _check_community(
             )
     if repo_id and REPO_ID.match(repo_id):
         org, repo_name = repo_id.split("/")
-        if org.lower() in rules["reserved-orgs"]:
+        # AMD's AITER kernels publish to AMD's own organisation; everything else to hub-org.
+        want_org = rules["amd-hub-org"] if amd else rules["hub-org"]
+        if not amd and org.lower() in rules["reserved-orgs"]:
             out.append(
                 Finding(
                     "error",
@@ -451,12 +454,12 @@ def _check_community(
                     str(kernel_dir),
                 )
             )
-        elif org != rules["hub-org"]:
+        elif org != want_org:
             out.append(
                 Finding(
                     "error",
                     "community-org",
-                    f"repo-id {repo_id!r} must be in the {rules['hub-org']!r} organisation",
+                    f"repo-id {repo_id!r} must be in the {want_org!r} organisation",
                     str(kernel_dir),
                 )
             )
@@ -466,7 +469,7 @@ def _check_community(
                     "error",
                     "repo-name",
                     f"repo-id {repo_id!r} must be named after the directory: "
-                    f"{rules['hub-org']}/{kernel_dir.name}",
+                    f"{want_org}/{kernel_dir.name}",
                     str(kernel_dir),
                 )
             )
@@ -488,6 +491,18 @@ def _check_community(
                     "(start from docs/CARD_TEMPLATE_COMMUNITY.md)"
                 ),
                 str(card.parent),
+            )
+        )
+    elif (
+        amd and rules["card-notice"].lower() in card.read_text(encoding="utf-8").lower()
+    ):
+        out.append(
+            Finding(
+                "error",
+                "card-notice",
+                f"CARD.md of an AMD kernel must not say it is {rules['card-notice']!r}: it is "
+                "supported the way AITER is (docs/COMMUNITY_POLICY.md, AMD's AITER kernels)",
+                str(card),
             )
         )
     elif notice.lower() not in card.read_text(encoding="utf-8").lower():
