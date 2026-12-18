@@ -7,13 +7,14 @@ the card notice. `scripts/check_wrapping.py --community` reads it, and so does t
 
 The CI itself:
 
-| Workflow                                              | When                    | What                                                                                                                                                                                                                             |
-| ----------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`kernel-ci.yml`](../.github/workflows/kernel-ci.yml) | every pull request      | the CI scripts' unit tests, and `scripts/kernel_ci.py` for each changed kernel: validate, then build one variant and run the `kernels_ci` tests on the MI350 ([`rocm-build-test.yml`](../.github/workflows/rocm-build-test.yml)) |
-| [`stage.yml`](../.github/workflows/stage.yml)         | on request, from `main` | for one pull request's kernel: build the ROCm 7.1 variants, approval, upload privately to the staging organisation, then `get_kernel()` from there and test; reports "Hub staging (<kernel>)" and a comment on the pull request  |
-| [`publish.yml`](../.github/workflows/publish.yml)     | on request, from `main` | build the ROCm 7.1 variants and test them, approval, sign and upload, then `get_kernel()` from the Hub and test again                                                                                                            |
-| [`ci-image.yml`](../.github/workflows/ci-image.yml)   | changes to `ci/docker/` | build the CI image and push it; the GPU jobs run the one whose digest `rocm-build-test.yml` pins                                                                                                                                 |
-| [`nix-fmt.yml`](../.github/workflows/nix-fmt.yml)     | changes to `.nix` files | `nix fmt` check                                                                                                                                                                                                                  |
+| Workflow                                                            | When                    | What                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`kernel-ci.yml`](../.github/workflows/kernel-ci.yml)               | every pull request      | the CI scripts' unit tests, and `scripts/kernel_ci.py` for each changed kernel: validate, then build one variant and run the `kernels_ci` tests on the MI350 ([`rocm-build-test.yml`](../.github/workflows/rocm-build-test.yml)) |
+| [`stage.yml`](../.github/workflows/stage.yml)                       | on request, from `main` | for one pull request's kernel: build the ROCm 7.1 variants, approval, upload privately to the staging organisation, then `get_kernel()` from there and test; reports "Hub staging (<kernel>)" and a comment on the pull request  |
+| [`publish.yml`](../.github/workflows/publish.yml)                   | on request, from `main` | build the ROCm 7.1 variants and test them, approval, sign and upload, then `get_kernel()` from the Hub and test again                                                                                                            |
+| [`ci-image.yml`](../.github/workflows/ci-image.yml)                 | changes to `ci/docker/` | build the CI image and push it; the GPU jobs run the one whose digest `rocm-build-test.yml` pins                                                                                                                                 |
+| [`nix-fmt.yml`](../.github/workflows/nix-fmt.yml)                   | changes to `.nix` files | `nix fmt` check                                                                                                                                                                                                                  |
+| [`label-ci-changes.yml`](../.github/workflows/label-ci-changes.yml) | every pull request      | label it `changes-ci` while it changes the CI (`.github/`, `scripts/`, `ci/`, the repository's flake and pre-commit configuration); runs `main`'s copy, and reads only the names of the changed files                            |
 
 Run the pull request stages locally (Nix and an AMD GPU for build and test):
 
@@ -72,6 +73,11 @@ created private. Delete staged repositories or branches when you no longer need 
   code runs on the GPU runners once a run is approved; with "first-time
   contributors", a contributor whose first pull request was merged needs no approval
   after that.
+- Create the `changes-ci` label, which
+  [`label-ci-changes.yml`](../.github/workflows/label-ci-changes.yml) puts on pull
+  requests that change the CI. Kernel CI runs a pull request's own workflows and
+  scripts, so for these its checks prove nothing: read the CI files it changes before
+  approving its workflow run, and again before approving it.
 - Apply [`.github/rulesets/main.json`](../.github/rulesets/main.json) to `main`.
 - Make the `rocm-community-kernels-ci` package public, so the GPU runners can pull it
   without credentials.

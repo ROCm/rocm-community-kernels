@@ -1,0 +1,73 @@
+# Copyright Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: MIT
+#
+# Labels a pull request `changes-ci` while it changes the CI: the workflows, the
+# scripts they run, the CI configuration and the repository's flake. Kernel CI runs the
+# pull request's own copy of all of these, so a pull request that changes them can
+# make its own checks pass, and once its run is approved, run what it likes on the GPU
+# runners. The label tells maintainers to read those files before they approve the
+# run, and again before they approve the pull request. It comes off when a later push
+# no longer changes them.
+#
+# `pull_request_target`, not `pull_request`: it runs main's copy of this file, with a
+# token that can label, so a pull request can't change or skip it, including one from
+# a fork. It is safe because it never checks out or runs anything from the pull
+# request: it reads the list of changed file names from the API, and passes only the
+# pull request number to the shell, through env:. Keep it that way; everything else
+# here runs on `pull_request` (see kernel-ci.yml).
+
+name: Label CI changes
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] reads file names only, never checks out or runs PR code
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  label:
+    name: Label CI changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # read the changed files, add or remove the label
+    steps:
+      - name: Label the pull request if it changes the CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          case "$PR" in
+            ''|*[!0-9]*) echo "::error::not a pull request number"; exit 1 ;;
+          esac
+          # A rename counts at both ends: moving a file out of scripts/ changes the CI.
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          ci=()
+          while IFS= read -r f; do
+            case "$f" in
+              .github/* | scripts/* | ci/* | flake.nix | flake.lock | \
+                .pre-commit-config.yaml | build-concurrency.json)
+                ci+=("$f")
+                ;;
+            esac
+          done <<< "$files"
+          if [ "${#ci[@]}" -gt 0 ]; then
+            gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=changes-ci" > /dev/null
+            {
+              echo "### Changes the CI: labelled \`changes-ci\`"
+              echo "Read these before approving the workflow run or the pull request:"
+              echo '```'
+              printf '%s\n' "${ci[@]}" | sort -u
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            # Not labelled (404) is fine.
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/changes-ci" > /dev/null 2>&1 || true
+            echo "No CI files changed." >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -5,6 +5,7 @@ import json
 import re
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -442,3 +443,94 @@ def test_upload_refuses_committed_build_outputs(workflow):
     assert 0 <= guard < download, "the guard must come before the download"
     step = upload[guard:download]
     assert "-name 'result*' -o -name build" in step and "exit 1" in step
+
+
+LABEL_WORKFLOW = "label-ci-changes.yml"
+
+
+def test_only_the_label_workflow_runs_on_pull_request_target():
+    """pull_request_target runs with a token that can write, for fork pull requests
+    too. The one workflow that uses it never checks out or runs pull request code:
+    it uses no action at all, no secret, only the permission to label, and the shell
+    gets the pull request number only through env:."""
+    for wf in sorted(WORKFLOWS.glob("*.yml")):
+        if "pull_request_target" in workflow_triggers(wf.read_text()):
+            assert wf.name == LABEL_WORKFLOW, wf.name
+    text = (WORKFLOWS / LABEL_WORKFLOW).read_text()
+    assert workflow_triggers(text) == ["pull_request_target"]
+    assert re.search(r"^permissions: \{\}$", text, re.M)
+    (job,) = job_blocks(text).values()
+    assert "uses:" not in job and "checkout" not in job and "secrets." not in job
+    perms = re.search(r"^    permissions:\n((?:      .*\n)*)", job, re.M)
+    assert perms and re.sub(r"\s*#.*", "", perms.group(1)).split() == [
+        "pull-requests:",
+        "write",
+    ]
+    run_blocks = re.findall(r"run: \|\n((?:          .*\n|\n)*)", job)
+    assert run_blocks and not any("${{" in block for block in run_blocks)
+
+
+def run_label_step(tmp_path: Path, files: list[str], pr: str = "7"):
+    """Run the label step's shell with a fake gh: the API lists `files` (as the
+    step's --jq prints them), and label calls are recorded. Returns (exit status,
+    label calls, step summary)."""
+    job = next(iter(job_blocks((WORKFLOWS / LABEL_WORKFLOW).read_text()).values()))
+    (script,) = re.findall(r"run: \|\n((?:          .*\n|\n)*)", job)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "files").write_text("".join(f + "\n" for f in files))
+    gh = bin_dir / "gh"
+    gh.write_text(
+        "#!/bin/bash\n"
+        'case "$*" in\n'
+        f'  *"/files"*) cat {tmp_path / "files"} ;;\n'
+        f'  *) echo "$*" >> {tmp_path / "calls"} ;;\n'
+        "esac\n"
+    )
+    gh.chmod(0o755)
+    summary = tmp_path / "summary"
+    r = subprocess.run(
+        ["bash", "-e", "-c", textwrap.dedent(script)],
+        env={
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "PR": pr,
+            "REPO": "owner/repo",
+            "GITHUB_STEP_SUMMARY": str(summary),
+        },
+        capture_output=True,
+        text=True,
+    )
+    calls = (tmp_path / "calls").read_text() if (tmp_path / "calls").exists() else ""
+    return r.returncode, calls, summary.read_text() if summary.exists() else ""
+
+
+@pytest.mark.parametrize(
+    "files, labelled",
+    [
+        ([".github/workflows/kernel-ci.yml"], True),
+        (["my-kernel/build.toml", "scripts/check_wrapping.py"], True),
+        (["ci/community.toml"], True),
+        (["flake.lock"], True),
+        ([".pre-commit-config.yaml"], True),
+        (["build-concurrency.json"], True),
+        # a kernel's own flake is the kernel's, checked by check_wrapping.py
+        (["my-kernel/flake.nix", "my-kernel/flake.lock"], False),
+        (["my-kernel/scripts/gen.py", "docs/COMMUNITY_POLICY.md"], False),
+        ([], False),
+    ],
+)
+def test_label_step_labels_ci_changes(tmp_path, files, labelled):
+    rc, calls, summary = run_label_step(tmp_path, files)
+    assert rc == 0
+    if labelled:
+        assert "repos/owner/repo/issues/7/labels -f labels[]=changes-ci" in calls
+        for f in files:
+            assert (f in summary) == (not f.startswith("my-kernel/")), f
+    else:
+        assert "-X DELETE repos/owner/repo/issues/7/labels/changes-ci" in calls
+        assert "labels[]" not in calls
+
+
+def test_label_step_refuses_a_bad_pr_number(tmp_path):
+    rc, calls, _ = run_label_step(tmp_path, ["scripts/x.py"], pr="7; true")
+    assert rc != 0 and calls == ""
