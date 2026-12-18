@@ -50,7 +50,11 @@ import kernel_api  # noqa: E402
 STAGES = ["validate", "build", "test"]
 # The kernel-builder CLI pinned by the repository's flake.lock, not whatever is on the
 # kernels default branch. (Builds use each kernel's own flake.lock.)
-KERNEL_BUILDER = ["nix", "run", "-L", f"{REPO_ROOT}#kernel-builder", "--"]
+# Every Nix command uses the flake.lock as committed, the repository's and each
+# kernel's: when flake.nix asks for something the lock doesn't hold, Nix fails rather
+# than lock it afresh, so the toolchain check_wrapping.py checks is the one built.
+LOCKED = ["--no-update-lock-file"]
+KERNEL_BUILDER = ["nix", "run", "-L", *LOCKED, f"{REPO_ROOT}#kernel-builder", "--"]
 SECRETS = ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_HUB_TOKEN")
 BUILD_CONCURRENCY = REPO_ROOT / "build-concurrency.json"
 # Hugging Face's binary cache holds the PyTorch x ROCm toolchains kernel-builder uses;
@@ -199,7 +203,7 @@ def toolchain_builds(ctx, attr: str, kr: KernelRun, log: Path) -> list[str]:
     """Toolchain derivations that building `attr` would compile from source."""
     if ctx.dry_run:
         return []
-    cmd = ["nix", "build", "--dry-run", attr]
+    cmd = ["nix", "build", "--dry-run", attr, *LOCKED]
     r = subprocess.run(
         cmd, cwd=kr.kernel_dir, env=env_for(True), capture_output=True, text=True
     )
@@ -238,7 +242,7 @@ def pick_ci_build(variants: list[str], rocm: str) -> str | None:
 
 def _variants(ctx, kr: KernelRun, log: Path) -> list[str]:
     """The kernel's build variants (`.#variants`), or [] if Nix can't list them."""
-    cmd = ["nix", "eval", "--json", ".#variants"]
+    cmd = ["nix", "eval", "--json", ".#variants", *LOCKED]
     r = subprocess.run(
         cmd, cwd=kr.kernel_dir, env=env_for(True), capture_output=True, text=True
     )
@@ -325,7 +329,15 @@ def ci_test_attr(ctx, kr: KernelRun, log: Path) -> str:
         return ".#ci-test"
     if ctx.dry_run:
         return f".#ciTests.<newest cached Torch with ROCm {rocm}>"
-    cmd = ["nix", "eval", "--json", ".#ciTests", "--apply", "builtins.attrNames"]
+    cmd = [
+        "nix",
+        "eval",
+        "--json",
+        ".#ciTests",
+        "--apply",
+        "builtins.attrNames",
+        *LOCKED,
+    ]
     r = subprocess.run(
         cmd, cwd=kr.kernel_dir, env=env_for(True), capture_output=True, text=True
     )
@@ -583,6 +595,7 @@ def stage_build(ctx, kr: KernelRun) -> StageResult:
                     "--out-link",
                     link,
                     *concurrency_args(kr.name, b),
+                    *LOCKED,
                 ],
                 log,
                 cwd=kr.kernel_dir,
@@ -657,7 +670,9 @@ def stage_test(ctx, kr: KernelRun) -> StageResult:
     attr = ci_test_attr(ctx, kr, log)
     heavy = toolchain_builds(ctx, attr, kr, log)
     rc, _ = ctx.run(
-        ["nix", "build", "-L", attr, "--out-link", link], log, cwd=kr.kernel_dir
+        ["nix", "build", "-L", attr, "--out-link", link, *LOCKED],
+        log,
+        cwd=kr.kernel_dir,
     )
     if rc:
         return StageResult("fail", message=f"nix build {attr} failed (see test.log)")

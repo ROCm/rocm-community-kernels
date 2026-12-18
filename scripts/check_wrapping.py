@@ -5,7 +5,9 @@ with a Hub repo id, a Python package that only imports itself relatively, ops
 registered under the build-generated namespace, and tests that load the kernel
 through `get_kernel()` with a `kernels_ci` subset. `--community` adds the rules for
 ROCm/rocm-community-kernels from ci/community.toml: the community Hub
-organisation, no AITER code, no AMD-reserved names, and the card notice.
+organisation, no AITER code, no AMD-reserved names, the card notice, and a
+kernel flake that is the template's and locks exactly the kernel-builder the
+repository's flake.lock pins.
 
 Exit status is 1 if any kernel has an error.
 """
@@ -21,7 +23,19 @@ import tomllib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-COMMUNITY_CONFIG = Path(__file__).resolve().parents[1] / "ci" / "community.toml"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+COMMUNITY_CONFIG = REPO_ROOT / "ci" / "community.toml"
+# The kernel-builder the repository pins, reviewed: kernels build with exactly this one.
+PINNED_FLAKE = REPO_ROOT / "flake.nix"
+PINNED_LOCK = REPO_ROOT / "flake.lock"
+PINNED_INPUT = "kernels"  # its input name in the repository's flake
+# A kernel's flake.nix, as _flake_shape() reduces the add-community-kernel template:
+# no comments, no description, no whitespace, every string "S". Anything more could
+# fetch a toolchain that flake.lock doesn't show (builtins.fetchTarball, getFlake).
+FLAKE_SHAPE = (
+    '{inputs={kernel-builder.url="S";};outputs={self,kernel-builder}:'
+    "kernel-builder.lib.genKernelFlakeOutputs{inheritself;path=./.;};}"
+)
 COMMUNITY_DEFAULTS = {
     "hub-org": "rocm-community",
     "reserved-prefixes": ["aiter"],
@@ -403,6 +417,148 @@ def is_amd_kernel(name: str, rules: dict | None = None) -> bool:
     return any(name.lower().startswith(p) for p in rules.get("amd-kernel-prefixes", []))
 
 
+STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+COMMENT_OR_STRING = re.compile(r'"(?:[^"\\]|\\.)*"|/\*.*?\*/|#[^\n]*', re.S)
+
+
+def _strip_comments(text: str) -> str:
+    """flake.nix without its comments, leaving strings as they are."""
+    return COMMENT_OR_STRING.sub(
+        lambda m: m.group(0) if m.group(0).startswith('"') else "", text
+    )
+
+
+def _flake_shape(text: str) -> str | None:
+    """flake.nix reduced to its shape (see FLAKE_SHAPE); None if a string interpolates
+    (`${...}` runs Nix code wherever it is)."""
+    if any("${" in s for s in STRING.findall(text)):
+        return None
+    text = STRING.sub('"S"', _strip_comments(text))
+    text = re.sub(r"\s+", "", text)
+    text = text.replace('description="S";', "", 1)
+    return text.replace(",}", "}")
+
+
+def _flake_url(text: str, name: str) -> str | None:
+    """The URL a flake.nix gives input `name` (`name.url = "...";`), outside comments."""
+    m = re.search(
+        rf'(?m)^\s*{re.escape(name)}\.url\s*=\s*"([^"]*)"\s*;', _strip_comments(text)
+    )
+    return m.group(1) if m else None
+
+
+def _resolve(lock: dict, ref, depth: int = 0) -> str:
+    """The node an input refers to: its name, or a `follows` path from the root."""
+    if isinstance(ref, str):
+        return ref
+    if depth > 32 or not isinstance(ref, list):
+        raise ValueError(f"bad input reference {ref!r}")
+    name = lock["root"]
+    for part in ref:
+        name = _resolve(lock, lock["nodes"][name]["inputs"][part], depth + 1)
+    return name
+
+
+def _locked_tree(lock: dict, name: str, path: tuple = ()) -> dict:
+    """A node and everything it locks, without the node names (which differ between
+    flake.locks): what is fetched (locked), from which reference (original), and
+    the same for each of its inputs."""
+    if name in path or len(path) > 32:
+        raise ValueError(f"input cycle at {name!r}")
+    node = lock["nodes"][name]
+    return {
+        "locked": node.get("locked"),
+        "original": node.get("original"),
+        "flake": node.get("flake", True),
+        "inputs": {
+            k: _locked_tree(lock, _resolve(lock, ref), (*path, name))
+            for k, ref in sorted(dict(node.get("inputs", {})).items())
+        },
+    }
+
+
+def _check_flake(kernel_dir: Path) -> list[Finding]:
+    """Releases are built with the toolchain the kernel's flake locks, and the builds
+    use flake.lock as it is (kernel_ci.py: --no-update-lock-file). So the toolchain must
+    be the one the repository pins, which review has seen: flake.nix is the template's,
+    with the repository's kernel-builder URL, and flake.lock locks kernel-builder, and
+    everything it brings, exactly as the repository's flake.lock does. Comparing what
+    is locked, not who owns it, also catches a commit from a fork served under the
+    upstream name, another `host`, and an overridden input."""
+    nix, lock = kernel_dir / "flake.nix", kernel_dir / "flake.lock"
+    if not nix.is_file():
+        return []  # reported as `flake`
+    out = []
+
+    def err(code, msg, path):
+        out.append(Finding("error", code, msg, str(path)))
+
+    text = nix.read_text(encoding="utf-8", errors="replace")
+    if _flake_shape(text) != FLAKE_SHAPE:
+        err(
+            "flake-nix",
+            "flake.nix must be the add-community-kernel template's (comments and the "
+            "description may differ): anything else could fetch a toolchain flake.lock "
+            "doesn't show",
+            nix,
+        )
+    pinned_text = (
+        PINNED_FLAKE.read_text(encoding="utf-8") if PINNED_FLAKE.is_file() else ""
+    )
+    pinned_url = _flake_url(pinned_text, PINNED_INPUT)
+    url = _flake_url(text, "kernel-builder")
+    if pinned_url and url != pinned_url:
+        err(
+            "flake-nix",
+            f"kernel-builder.url must be the repository's, {pinned_url!r} (flake.nix "
+            f"at the repository root), not {url!r}",
+            nix,
+        )
+    if not lock.is_file():
+        err(
+            "flake-lock",
+            "flake.lock is missing: run `nix flake lock` and commit it (the builds use "
+            "it as it is, and it pins the toolchain releases are built with)",
+            lock,
+        )
+        return out
+    try:
+        data = json.loads(lock.read_text(encoding="utf-8"))
+        inputs = dict(data["nodes"][data["root"]].get("inputs", {}))
+        if set(inputs) != {"kernel-builder"}:
+            err(
+                "flake-inputs",
+                f"the flake's inputs are {sorted(inputs)}: a kernel's flake has one, "
+                "kernel-builder (see the add-community-kernel template)",
+                lock,
+            )
+            return out
+        tree = _locked_tree(data, _resolve(data, inputs["kernel-builder"]))
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        err("flake-lock", f"flake.lock does not parse: {e!r}", lock)
+        return out
+    try:
+        pinned = json.loads(PINNED_LOCK.read_text(encoding="utf-8"))
+        pinned_root = pinned["nodes"][pinned["root"]]["inputs"][PINNED_INPUT]
+        expected = _locked_tree(pinned, _resolve(pinned, pinned_root))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        err(
+            "flake-pin", f"can't read the repository's pin ({PINNED_LOCK}): {e!r}", lock
+        )
+        return out
+    if tree != expected:
+        rev = (expected.get("locked") or {}).get("rev", "?")
+        err(
+            "flake-pin",
+            "flake.lock doesn't lock the kernel-builder the repository pins "
+            f"(huggingface/kernels {rev}, with the inputs it locks): with flake.nix's "
+            "kernel-builder.url as the repository's, run `nix flake update "
+            "kernel-builder` and commit flake.lock",
+            lock,
+        )
+    return out
+
+
 def _check_community(
     kernel_dir: Path, name: str, repo_id: str | None, rocm_archs: list[str]
 ) -> list[Finding]:
@@ -418,6 +574,7 @@ def _check_community(
                 str(kernel_dir),
             )
         )
+    out += _check_flake(kernel_dir)
     amd = is_amd_kernel(kernel_dir.name, rules)
     if amd and not (kernel_dir / "PROVENANCE.json").is_file():
         out.append(

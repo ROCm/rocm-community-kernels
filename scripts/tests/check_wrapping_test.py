@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -41,6 +42,40 @@ def test_demo():
 """
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+TEMPLATE_FLAKE = (
+    REPO_ROOT / ".claude/skills/add-community-kernel/templates/common/flake.nix"
+).read_text()
+
+
+def kernel_lock() -> dict:
+    """The flake.lock `nix flake lock` writes for the template's flake.nix: the
+    repository's pin of kernel-builder (its `kernels` input) and what it locks."""
+    lock = json.loads((REPO_ROOT / "flake.lock").read_text())
+    nodes = lock["nodes"]
+    nodes["root"] = {"inputs": {"kernel-builder": "kernels"}}
+    for node in nodes.values():  # follows paths start from the root's input names
+        for name, ref in node.get("inputs", {}).items():
+            if isinstance(ref, list) and ref[:1] == ["kernels"]:
+                node["inputs"][name] = ["kernel-builder", *ref[1:]]
+    keep, todo = set(), ["root"]
+    while todo:
+        name = todo.pop()
+        if name not in keep:
+            keep.add(name)
+            todo += [
+                r for r in nodes[name].get("inputs", {}).values() if isinstance(r, str)
+            ]
+    lock["nodes"] = {k: v for k, v in nodes.items() if k in keep}
+    return lock
+
+
+def edit_lock(k: Path, edit):
+    lock = json.loads((k / "flake.lock").read_text())
+    edit(lock["nodes"])
+    (k / "flake.lock").write_text(json.dumps(lock))
+
+
 def make_kernel(
     root: Path,
     toml=BUILD_TOML,
@@ -52,7 +87,8 @@ def make_kernel(
     k = root / name
     (k / "torch-ext" / "demo_kernel").mkdir(parents=True)
     (k / "tests").mkdir()
-    (k / "flake.nix").write_text("{}\n")
+    (k / "flake.nix").write_text(TEMPLATE_FLAKE)
+    (k / "flake.lock").write_text(json.dumps(kernel_lock()))
     (k / "build.toml").write_text(toml)
     (k / "README.md").write_text("# demo\n")
     (k / "CARD.md").write_text("# demo\n\nThis kernel is not supported by AMD.\n")
@@ -263,6 +299,85 @@ AITER_SUBMODULE = (
 # Break one thing in an otherwise good kernel; the matching finding must fire.
 BREAKAGES = {
     "flake": (lambda k: (k / "flake.nix").unlink(), "error"),
+    "flake-lock": (lambda k: (k / "flake.lock").unlink(), "error"),
+    "flake-lock-unparseable": (
+        lambda k: (k / "flake.lock").write_text("{"),
+        "error",
+    ),
+    "flake-lock-malformed-node": (
+        lambda k: edit_lock(k, lambda n: n["kernels"].update(locked="x", inputs="y")),
+        "error",
+    ),
+    # a second input next to kernel-builder
+    "flake-inputs": (
+        lambda k: edit_lock(
+            k,
+            lambda n: n.update(extra={"locked": n["nixpkgs"]["locked"]})
+            or n["root"]["inputs"].update(extra="extra"),
+        ),
+        "error",
+    ),
+    # kernel-builder at another commit, e.g. a fork's, served under the upstream name
+    "flake-pin": (
+        lambda k: edit_lock(k, lambda n: n["kernels"]["locked"].update(rev="f" * 40)),
+        "error",
+    ),
+    # the same owner/repo/rev, from another server
+    "flake-pin-host": (
+        lambda k: edit_lock(
+            k, lambda n: n["nixpkgs"]["locked"].update(host="x.example")
+        ),
+        "error",
+    ),
+    # one of kernel-builder's inputs overridden
+    "flake-pin-override": (
+        lambda k: edit_lock(
+            k,
+            lambda n: n["nixpkgs"].update(
+                locked={**n["nixpkgs"]["locked"], "owner": "someone"}
+            ),
+        ),
+        "error",
+    ),
+    # locked from another reference (--override-input): Nix would re-lock it
+    "flake-pin-original": (
+        lambda k: edit_lock(k, lambda n: n["kernels"]["original"].update(ref="main")),
+        "error",
+    ),
+    # a toolchain fetched in flake.nix, outside flake.lock
+    "flake-nix": (
+        lambda k: _replace(
+            k / "flake.nix",
+            "inherit self;",
+            'inherit self;\n      x = builtins.fetchTarball "https://x.example/t.tgz";',
+        ),
+        "error",
+    ),
+    "flake-nix-interpolation": (
+        lambda k: _replace(
+            k / "flake.nix",
+            'description = "',
+            'description = "${builtins.readFile /etc/hostname}',
+        ),
+        "error",
+    ),
+    "flake-nix-url": (
+        lambda k: _replace(k / "flake.nix", "github:huggingface/", "github:someone/"),
+        "error",
+    ),
+    # the repository's URL in a comment, another one in the code
+    "flake-nix-url-in-comment": (
+        lambda k: _replace(
+            k / "flake.nix", "github:huggingface/kernels/", "github:x/y/"
+        )
+        or _replace(
+            k / "flake.nix",
+            "  inputs = {\n",
+            '  /*\n  kernel-builder.url = "github:huggingface/kernels/torch-2.15.0-final";\n'
+            "  */\n  inputs = {\n",
+        ),
+        "error",
+    ),
     "build-toml": (lambda k: (k / "build.toml").unlink(), "error"),
     "build-toml-unparseable": (
         lambda k: (k / "build.toml").write_text("[general\n"),
@@ -336,6 +451,14 @@ BREAKAGES = {
     ),
 }
 EXPECTED_CODE = {
+    "flake-lock-unparseable": "flake-lock",
+    "flake-lock-malformed-node": "flake-lock",
+    "flake-pin-host": "flake-pin",
+    "flake-pin-override": "flake-pin",
+    "flake-pin-original": "flake-pin",
+    "flake-nix-interpolation": "flake-nix",
+    "flake-nix-url": "flake-nix",
+    "flake-nix-url-in-comment": "flake-nix",
     "build-toml-unparseable": "build-toml",
     "framework-two": "framework",
     "aiter-code-submodule": "aiter-code",
@@ -412,3 +535,32 @@ def test_card_is_next_to_build_toml(tmp_path):
         _, findings = check_wrapping.check_kernel(k, community=community)
         found = codes(findings) | codes(findings, "warning")
         assert not {"card-notice", "card"} & found
+
+
+def test_flake_rules_are_community_rules(tmp_path):
+    k = make_kernel(tmp_path)
+    (k / "flake.lock").unlink()
+    (k / "flake.nix").write_text("{}\n")
+    _, findings = check_wrapping.check_kernel(k, community=False)
+    assert not {"flake-lock", "flake-inputs", "flake-pin", "flake-nix"} & codes(
+        findings
+    )
+
+
+def test_flake_nix_may_differ_in_comments_and_description(tmp_path):
+    """Generated kernels (aiter-port) carry a comment and their own description."""
+    k = make_kernel(tmp_path)
+    _replace(k / "flake.nix", "{\n", "{\n  # Generated. Do not edit.\n")
+    _replace(k / "flake.nix", "community kernel", "kernel (from # somewhere)")
+    _, findings = check_wrapping.check_kernel(k, community=True)
+    assert codes(findings) == set()
+
+
+def test_template_is_the_pinned_kernel_builder():
+    """The template's flake.nix has the shape the check wants, and the repository's
+    kernel-builder URL: a kernel made from it and locked passes. Bump them together."""
+    assert check_wrapping._flake_shape(TEMPLATE_FLAKE) == check_wrapping.FLAKE_SHAPE
+    root = (REPO_ROOT / "flake.nix").read_text()
+    assert check_wrapping._flake_url(TEMPLATE_FLAKE, "kernel-builder") == (
+        check_wrapping._flake_url(root, check_wrapping.PINNED_INPUT)
+    )

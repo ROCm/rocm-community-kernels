@@ -277,7 +277,7 @@ jobs:
         # tracked in main's checkout, so it isn't part of that flake.
         run: |
           cd "pr/$KERNEL"
-          nix run -L "$GITHUB_WORKSPACE#kernel-builder" -- upload \
+          nix run -L --no-update-lock-file "$GITHUB_WORKSPACE#kernel-builder" -- upload \
             --repo-type kernel --repo-id "$REPO_ID" --branch "$BRANCH" --private \
             --output-json "$RUNNER_TEMP/upload.json"
 

@@ -37,8 +37,9 @@ Each kernel is one top-level directory, published as one Hub repository. The
 [Kernel Hub documentation](https://huggingface.co/docs/kernels/index) covers writing and
 building kernels with kernel-builder.
 
-1. Create `<kernel>/` with a `flake.nix` that pins kernel-builder (the skill's template
-   has one) and a `build.toml`:
+1. Create `<kernel>/` with the skill template's `flake.nix` (edit only its
+   description), its `flake.lock` from `nix flake lock` (commit it: CI checks it locks
+   the kernel-builder the repository pins), and a `build.toml`:
    - `[general]`: `name` (the directory name), `version = 1`, `license`,
      `backends = ["rocm"]` (more backends are fine);
    - `[general.hub]`: `repo-id = "rocm-community/<kernel>"`;
