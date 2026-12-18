@@ -77,7 +77,9 @@ Reports errors and warnings for each kernel; exits 1 if there's an error.
   listed (Triton kernels too, as `rocm_archs` in `[torch-noarch]`, the form
   kernel-builder reads there) and includes at least one GPU in `[ci-runners]`; a
   `LICENSE` file (warning only); `flake.nix` is the template's, and the committed
-  `flake.lock` locks exactly the kernel-builder the repository's `flake.lock` pins.
+  `flake.lock` locks a kernel-builder commit Hugging Face published, with what it
+  brings locked as kernel-builder's own `flake.lock` locks it (asked of GitHub: set
+  `GH_TOKEN` for its rate limit; without network, a warning).
 
 ```bash
 python3 scripts/check_wrapping.py --community <kernel>

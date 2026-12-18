@@ -7,6 +7,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import check_wrapping  # noqa: E402
+from flake_fixtures import (  # noqa: E402
+    KERNEL_BUILDER_REV,
+    TEMPLATE_FLAKE,
+    kernel_lock,
+    upstream_lock,
+)
 
 BUILD_TOML = """\
 [general]
@@ -40,34 +46,6 @@ demo = kernels.get_kernel("rocm-community/demo-kernel", version=1)
 def test_demo():
     assert demo is not None
 """
-
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-TEMPLATE_FLAKE = (
-    REPO_ROOT / ".claude/skills/add-community-kernel/templates/common/flake.nix"
-).read_text()
-
-
-def kernel_lock() -> dict:
-    """The flake.lock `nix flake lock` writes for the template's flake.nix: the
-    repository's pin of kernel-builder (its `kernels` input) and what it locks."""
-    lock = json.loads((REPO_ROOT / "flake.lock").read_text())
-    nodes = lock["nodes"]
-    nodes["root"] = {"inputs": {"kernel-builder": "kernels"}}
-    for node in nodes.values():  # follows paths start from the root's input names
-        for name, ref in node.get("inputs", {}).items():
-            if isinstance(ref, list) and ref[:1] == ["kernels"]:
-                node["inputs"][name] = ["kernel-builder", *ref[1:]]
-    keep, todo = set(), ["root"]
-    while todo:
-        name = todo.pop()
-        if name not in keep:
-            keep.add(name)
-            todo += [
-                r for r in nodes[name].get("inputs", {}).values() if isinstance(r, str)
-            ]
-    lock["nodes"] = {k: v for k, v in nodes.items() if k in keep}
-    return lock
 
 
 def edit_lock(k: Path, edit):
@@ -317,12 +295,19 @@ BREAKAGES = {
         ),
         "error",
     ),
-    # kernel-builder at another commit, e.g. a fork's, served under the upstream name
+    # kernel-builder at a commit upstream doesn't have: a fork's, served under its name
     "flake-pin": (
         lambda k: edit_lock(k, lambda n: n["kernels"]["locked"].update(rev="f" * 40)),
         "error",
     ),
-    # the same owner/repo/rev, from another server
+    # kernel-builder from another server
+    "flake-pin-builder-host": (
+        lambda k: edit_lock(
+            k, lambda n: n["kernels"]["locked"].update(host="x.example")
+        ),
+        "error",
+    ),
+    # one of kernel-builder's inputs from another server
     "flake-pin-host": (
         lambda k: edit_lock(
             k, lambda n: n["nixpkgs"]["locked"].update(host="x.example")
@@ -339,8 +324,8 @@ BREAKAGES = {
         ),
         "error",
     ),
-    # locked from another reference (--override-input): Nix would re-lock it
-    "flake-pin-original": (
+    # locked from another reference than flake.nix's: Nix would re-lock it
+    "flake-lock-stale": (
         lambda k: edit_lock(k, lambda n: n["kernels"]["original"].update(ref="main")),
         "error",
     ),
@@ -453,9 +438,10 @@ BREAKAGES = {
 EXPECTED_CODE = {
     "flake-lock-unparseable": "flake-lock",
     "flake-lock-malformed-node": "flake-lock",
+    "flake-pin-builder-host": "flake-pin",
     "flake-pin-host": "flake-pin",
     "flake-pin-override": "flake-pin",
-    "flake-pin-original": "flake-pin",
+    "flake-lock-stale": "flake-lock",
     "flake-nix-interpolation": "flake-nix",
     "flake-nix-url": "flake-nix",
     "flake-nix-url-in-comment": "flake-nix",
@@ -556,11 +542,97 @@ def test_flake_nix_may_differ_in_comments_and_description(tmp_path):
     assert codes(findings) == set()
 
 
-def test_template_is_the_pinned_kernel_builder():
-    """The template's flake.nix has the shape the check wants, and the repository's
-    kernel-builder URL: a kernel made from it and locked passes. Bump them together."""
+def test_template_flake_passes():
+    """The template's flake.nix has the shape the check wants, with a URL it accepts."""
     assert check_wrapping._flake_shape(TEMPLATE_FLAKE) == check_wrapping.FLAKE_SHAPE
-    root = (REPO_ROOT / "flake.nix").read_text()
-    assert check_wrapping._flake_url(TEMPLATE_FLAKE, "kernel-builder") == (
-        check_wrapping._flake_url(root, check_wrapping.PINNED_INPUT)
+    url = check_wrapping._flake_url(TEMPLATE_FLAKE, "kernel-builder")
+    assert url and url.startswith("github:huggingface/kernels")
+
+
+def test_each_kernel_locks_its_own_kernel_builder(tmp_path, github):
+    """Any commit of upstream's kernel-builder will do, with what it brings locked
+    as its own flake.lock locks it: kernels move when their maintainers re-lock
+    them, not with the repository. As generated kernels lock it, from main too."""
+    rev = "a" * 40
+    github.genuine[rev] = upstream_lock()
+    k = make_kernel(tmp_path)
+    _replace(
+        k / "flake.nix",
+        "github:huggingface/kernels/torch-2.15.0-final",
+        "github:huggingface/kernels",
     )
+
+    def relock(nodes):
+        nodes["kernels"]["locked"]["rev"] = rev
+        nodes["kernels"]["original"].pop("ref")
+
+    edit_lock(k, relock)
+    _, findings = check_wrapping.check_kernel(k, community=True)
+    assert codes(findings) == set()
+    assert f"compare/{rev}...main" in github.calls
+    # ... but what it brings must be what that commit's own flake.lock locks
+    github.genuine[rev]["nodes"]["nixpkgs"]["locked"]["rev"] = "b" * 40
+    _, findings = check_wrapping.check_kernel(k, community=True)
+    assert "flake-pin" in codes(findings)
+
+
+def test_kernel_builder_from_its_branch_or_tag(tmp_path, github, monkeypatch):
+    """A commit off upstream's main counts when the kernel locks it from an upstream
+    branch or tag that has it (the template's torch-2.15.0-final)."""
+    calls = []
+
+    def answer(path, raw=False):
+        calls.append(path)
+        if path == f"compare/{KERNEL_BUILDER_REV}...main":
+            return '{"behind_by": 2}'  # not in main's history
+        return github(path, raw)
+
+    monkeypatch.setattr(check_wrapping, "_kernel_builder_api", answer)
+    _, findings = check_wrapping.check_kernel(make_kernel(tmp_path), community=True)
+    assert codes(findings) == set()
+    assert f"compare/{KERNEL_BUILDER_REV}...torch-2.15.0-final" in calls
+
+
+def test_unreachable_github_fails_only_in_ci(tmp_path, github, monkeypatch):
+    k = make_kernel(tmp_path)
+    github.down = True
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    _, findings = check_wrapping.check_kernel(k, community=True)
+    assert codes(findings) == set() and "flake-pin" in codes(findings, "warning")
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    _, findings = check_wrapping.check_kernel(k, community=True)
+    assert "flake-pin" in codes(findings)
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "f" * 40,  # the fork's commit itself: compared with itself, it's "identical"
+        "refs/pull/1/head",  # a pull request's ref lives upstream, but anyone makes one
+        "someones-branch",  # not upstream's
+    ],
+)
+def test_locked_from_name_must_be_an_upstream_branch_or_tag(
+    tmp_path, monkeypatch, github, ref
+):
+    """A fork's commit can't pass by naming itself, or a pull request, as the branch it
+    was locked from: GitHub's compare would say every base contains it."""
+    fork = "f" * 40
+    k = make_kernel(tmp_path)
+    _replace(k / "flake.nix", "torch-2.15.0-final", ref)
+
+    def relock(nodes):
+        nodes["kernels"]["locked"]["rev"] = fork
+        nodes["kernels"]["original"]["ref"] = ref
+
+    edit_lock(k, relock)
+
+    def answer(path, raw=False):  # the worst case: every non-main base "has" it
+        if path.startswith(f"compare/{fork}...") and not path.endswith("...main"):
+            return '{"behind_by": 0}'
+        return github(path, raw)
+
+    monkeypatch.setattr(check_wrapping, "_kernel_builder_api", answer)
+    _, findings = check_wrapping.check_kernel(k, community=True)
+    assert "flake-pin" in codes(findings)
+    assert not any(c.startswith(f"compare/{fork}...{ref}") for c in github.calls)

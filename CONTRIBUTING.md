@@ -39,7 +39,7 @@ building kernels with kernel-builder.
 
 1. Create `<kernel>/` with the skill template's `flake.nix` (edit only its
    description), its `flake.lock` from `nix flake lock` (commit it: CI checks it locks
-   the kernel-builder the repository pins), and a `build.toml`:
+   a kernel-builder Hugging Face published, unmodified), and a `build.toml`:
    - `[general]`: `name` (the directory name), `version = 1`, `license`,
      `backends = ["rocm"]` (more backends are fine);
    - `[general.hub]`: `repo-id = "rocm-community/<kernel>"`;

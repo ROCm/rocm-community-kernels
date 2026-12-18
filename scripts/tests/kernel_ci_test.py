@@ -7,7 +7,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import kernel_ci  # noqa: E402
-from check_wrapping_test import TEMPLATE_FLAKE, kernel_lock  # noqa: E402
+from flake_fixtures import TEMPLATE_FLAKE, kernel_lock  # noqa: E402
 from check_wrapping import KernelInfo  # noqa: E402
 
 
