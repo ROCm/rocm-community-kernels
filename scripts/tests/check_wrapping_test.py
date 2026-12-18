@@ -123,16 +123,43 @@ def test_tests_must_use_get_kernel_and_kernels_ci(tmp_path):
     assert "tests-direct-import" in codes(f, "warning")
 
 
-def test_community_rules(tmp_path):
+def test_community_rules(tmp_path, monkeypatch):
     toml = BUILD_TOML.replace("rocm-community/demo-kernel", "amd/aiter-demo").replace(
         '"demo-kernel"', '"aiter-demo"'
     )
     k = make_kernel(tmp_path, toml=toml, name="aiter-demo")
     (k / "torch-ext" / "demo_kernel").rename(k / "torch-ext" / "aiter_demo")
+    rules = {**check_wrapping.COMMUNITY_DEFAULTS, "amd-kernel-prefixes": []}
+    monkeypatch.setattr(check_wrapping, "load_community_rules", lambda: rules)
     _, f = check_wrapping.check_kernel(k, community=True)
     assert {"reserved-name", "reserved-org"} <= codes(f)
     _, f = check_wrapping.check_kernel(k, community=False)
     assert not ({"reserved-name", "reserved-org"} & codes(f))
+
+
+def test_amd_kernels(tmp_path, monkeypatch):
+    """AMD's AITER kernels (amd-kernel-prefixes) may use the reserved name, in the community org,
+    and must carry PROVENANCE.json; the reserved organisations stay reserved."""
+    rules = {**check_wrapping.COMMUNITY_DEFAULTS, "amd-kernel-prefixes": ["aiter-"]}
+    monkeypatch.setattr(check_wrapping, "load_community_rules", lambda: rules)
+    toml = BUILD_TOML.replace("demo-kernel", "aiter-demo")
+    k = make_kernel(tmp_path, toml=toml, name="aiter-demo")
+    (k / "torch-ext" / "demo_kernel").rename(k / "torch-ext" / "aiter_demo")
+    _, f = check_wrapping.check_kernel(k, community=True)
+    assert "amd-provenance" in codes(f) and "reserved-name" not in codes(f)
+    (k / "PROVENANCE.json").write_text("{}\n")
+    _, f = check_wrapping.check_kernel(k, community=True)
+    assert codes(f) == set()
+    (k / "build.toml").write_text(
+        toml.replace("rocm-community/aiter-demo", "amd/aiter-demo")
+    )
+    _, f = check_wrapping.check_kernel(k, community=True)
+    assert "reserved-org" in codes(f)
+    # Not an AMD kernel: the prefix stays reserved.
+    rules["amd-kernel-prefixes"] = []
+    (k / "build.toml").write_text(toml)
+    _, f = check_wrapping.check_kernel(k, community=True)
+    assert "reserved-name" in codes(f)
 
 
 def test_community_org_and_name(tmp_path):

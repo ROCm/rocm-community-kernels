@@ -30,6 +30,22 @@ A kernel is accepted when:
   no `amd/*` organisations), and doesn't fork an AMD kernel. Improvements to AITER
   kernels go to [ROCm/aiter](https://github.com/ROCm/aiter).
 
+### AMD's AITER kernels
+
+AMD also delivers its AITER kernels here, as `aiter-*` directories (`amd-kernel-prefixes`
+in [ci/community.toml](../ci/community.toml)). They are the exception to the rules above:
+
+- AMD generates them from [ROCm/aiter](https://github.com/ROCm/aiter) with its aiter-port
+  tooling, tests them on every GPU they list, and stages and verifies them on the Hub
+  before delivering them here.
+- They carry vendored AITER sources in `<kernel>/aiter/`, exactly the files their
+  `PROVENANCE.json` lists from ROCm/aiter at one commit. Kernel CI checks every file
+  against ROCm/aiter (`scripts/check_provenance.py`).
+- They are never edited here. A change is made at the source and delivered again by a
+  new pull request, so the formatting hooks skip them.
+- They follow every other rule: the community organisation, a card, maintainers, Kernel
+  CI, Hub staging and the publish approval.
+
 ## Review
 
 Every pull request needs an approval from an AMD repository maintainer and a green

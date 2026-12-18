@@ -12,6 +12,14 @@ hub-org = "rocm-community"
 reserved-prefixes = ["aiter"]
 reserved-orgs = ["amd", "amd-aiter"]
 
+# AMD's AITER kernels: generated from ROCm/aiter by AMD's aiter-port tooling, tested and
+# verified by AMD before they are delivered here, and never edited here by hand (a change is
+# made at the source and delivered again). A kernel directory with one of these prefixes may use
+# the reserved name and carry vendored AITER sources in <kernel>/aiter/, which must be exactly the
+# files its PROVENANCE.json lists from ROCm/aiter (scripts/check_provenance.py). The AMD
+# maintainers own them (CODEOWNERS), so only they approve changes to them.
+amd-kernel-prefixes = ["aiter-"]
+
 # Every kernel's CARD.md (the Hub page) must carry this notice; see
 # docs/CARD_TEMPLATE_COMMUNITY.md.
 card-notice = "not supported by AMD"

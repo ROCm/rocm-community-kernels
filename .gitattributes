@@ -1,0 +1,3 @@
+# Vendored ROCm/aiter sources in AMD's AITER kernels: generated, and checked against each
+# kernel's PROVENANCE.json (scripts/check_provenance.py). Collapsed in pull request diffs.
+aiter-*/aiter/** linguist-generated=true
