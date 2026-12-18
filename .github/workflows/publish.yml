@@ -5,20 +5,21 @@
 # that the Hub write token never shares a job with kernel code, and no token is in
 # the environment of a step that runs kernel code:
 #
-#   target   check the approval gate is in place (scripts/publish_gate.py: the
-#            hf-rocm-community environment exists, with required reviewers and a
-#            branch limit, and HF_TOKEN is only an environment secret) and that
-#            HF_READ_TOKEN is set (whether it is, not its value), then resolve
+#   target   check that HF_READ_TOKEN is set (whether it is, not its value), resolve
 #            the upload target (scripts/publish_target.py): the organisation from
-#            the hub_org input or the HUB_ORG variable, the name and version from
-#            build.toml, branch v<version> by default, and the GPUs to test on: each
-#            in the kernel's rocm-archs that CI has a runner for (ci/community.toml)
+#            the hub_org input or the HUB_ORG variable (AMD's AITER kernels: AMD's
+#            own, amd-hub-org in ci/community.toml), the name and version from
+#            build.toml, branch v<version> by default, the GPUs to test on (each in
+#            the kernel's rocm-archs that CI has a runner for) and the environment
+#            the upload waits in (hf-rocm-community; hf-amd for AMD's kernels, with
+#            a token for AMD's organisation); then check that environment's approval
+#            gate is in place (scripts/publish_gate.py: it exists, with required
+#            reviewers and a branch limit, and HF_TOKEN is only an environment secret)
 #   build    on each of those GPUs: every ROCm 7.1 variant whose toolchain is in the
 #            binary cache (kernel_ci.py; ROCm 7.14's isn't), check-abi and the GPU
 #            tests (rocm-build-test.yml); no secrets. The
 #            first GPU's build is the one uploaded
-#   upload   waits for approval in the hf-rocm-community environment (AMD
-#            maintainers), then signs each variant's metadata.json with cosign and
+#   upload   waits for approval in that environment (AMD maintainers), then signs each variant's metadata.json with cosign and
 #            runs `kernel-builder upload` (pinned by the repository's flake.lock);
 #            holds the Hub token, never runs kernel code. A repository the upload
 #            creates is private (`--private`; public is kernel-builder's default);
@@ -44,7 +45,7 @@
 # renaming this workflow, or signing from a reusable workflow, breaks it.
 
 name: Publish kernel
-run-name: Publish ${{ inputs.kernel }} to ${{ inputs.hub_org || vars.HUB_ORG }}
+run-name: Publish ${{ inputs.kernel }}${{ inputs.hub_org && format(' to {0}', inputs.hub_org) || '' }}
 
 on:
   workflow_dispatch:
@@ -59,7 +60,7 @@ on:
         type: string
         default: ""
       hub_org:
-        description: "Hub organisation (default: the HUB_ORG repository variable)"
+        description: "Hub organisation (default: the HUB_ORG repository variable; AMD's AITER kernels: amd-hub-org)"
         required: false
         type: string
         default: ""
@@ -92,6 +93,7 @@ jobs:
       config-dir: ${{ steps.target.outputs.config-dir }}
       gpu-jobs: ${{ steps.target.outputs.gpu-jobs }}
       build-arch: ${{ steps.target.outputs.build-arch }}
+      upload-env: ${{ steps.target.outputs.upload-env }}
     steps:
       - name: Publish from main only
         if: github.ref != 'refs/heads/main'
@@ -105,22 +107,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # Runs before the upload job first names the environment, which would create it
-      # unprotected. This job isn't in the environment, so it only sees HF_TOKEN if
-      # it's a repository or organisation secret; it gets whether it does, not the value.
-      - name: Check the approval gate is in place
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          WRITE_TOKEN_VISIBLE: ${{ secrets.HF_TOKEN != '' }}
-        run: |
-          env_json="$RUNNER_TEMP/environment.json"
-          if ! gh api "repos/$REPO/environments/hf-rocm-community" > "$env_json"; then
-            rm -f "$env_json"
-          fi
-          python3 scripts/publish_gate.py --environment-json "$env_json" \
-            --write-token-visible "$WRITE_TOKEN_VISIBLE"
 
       # The download job reads it; fail here rather than after the build and upload.
       - name: Check the read token is set
@@ -137,10 +123,28 @@ jobs:
         env:
           KERNEL: ${{ inputs.kernel }}
           BRANCH: ${{ inputs.branch }}
-          HUB_ORG: ${{ inputs.hub_org || vars.HUB_ORG }}
+          HUB_ORG_INPUT: ${{ inputs.hub_org }}
+          HUB_ORG_DEFAULT: ${{ vars.HUB_ORG }}
         run: |
-          python3 scripts/publish_target.py "$KERNEL" --hub-org "$HUB_ORG" \
-            --branch "$BRANCH" --github-output
+          python3 scripts/publish_target.py "$KERNEL" --hub-org "$HUB_ORG_INPUT" \
+            --default-org "$HUB_ORG_DEFAULT" --branch "$BRANCH" --github-output
+
+      # Runs before the upload job first names the environment (hf-rocm-community, or hf-amd
+      # for AMD's AITER kernels: publish_target.py), which would create it unprotected. This job isn't in the environment, so it only sees HF_TOKEN if
+      # it's a repository or organisation secret; it gets whether it does, not the value.
+      - name: Check the approval gate is in place
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          UPLOAD_ENVIRONMENT: ${{ steps.target.outputs.upload-env }}
+          WRITE_TOKEN_VISIBLE: ${{ secrets.HF_TOKEN != '' }}
+        run: |
+          env_json="$RUNNER_TEMP/environment.json"
+          if ! gh api "repos/$REPO/environments/$UPLOAD_ENVIRONMENT" > "$env_json"; then
+            rm -f "$env_json"
+          fi
+          python3 scripts/publish_gate.py --environment-json "$env_json" \
+            --write-token-visible "$WRITE_TOKEN_VISIBLE" --environment "$UPLOAD_ENVIRONMENT"
 
   build:
     name: Build the ROCm 7.1 variants
@@ -166,7 +170,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment:
-      name: hf-rocm-community
+      name: ${{ needs.target.outputs.upload-env }}
       url: https://huggingface.co/${{ needs.target.outputs.repo-id }}/tree/${{ needs.target.outputs.branch }}
     permissions:
       contents: read

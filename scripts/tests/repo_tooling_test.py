@@ -98,6 +98,24 @@ def test_maintainers_problems(tmp_path):
     assert "gone: in .github/kernel-maintainers.json but there is no kernel" in problems
 
 
+def test_maintainers_team_for_amd_kernels(tmp_path):
+    """AMD's AITER kernels (ci/community.toml amd-kernel-prefixes) may name a team, ORG/TEAM;
+    community kernels name people."""
+    add_kernel(tmp_path, "aiter-alpha")
+    add_kernel(tmp_path, "beta")
+    (
+        tmp_path / "ci"
+    ).mkdir()  # the checked tree's own rules decide which kernels are AMD's
+    (tmp_path / "ci" / "community.toml").write_text(
+        'amd-kernel-prefixes = ["aiter-"]\n'
+    )
+    write_registry(
+        tmp_path, {"aiter-alpha": ["ROCm/team_aiter"], "beta": ["ROCm/team_aiter"]}
+    )
+    problems = kernel_maintainers.check(tmp_path)
+    assert len(problems) == 1 and problems[0].startswith("beta: not GitHub handles")
+
+
 def test_publish_target_defaults(tmp_path):
     add_kernel(tmp_path, "alpha", version=1)
     t = publish_target.target(tmp_path, "alpha", "rocm-kernels-test")
@@ -114,6 +132,27 @@ def test_publish_target_defaults(tmp_path):
         {"kernel": "alpha", "arch": "gfx950", "runner": runner}
     ]
     assert t["build-arch"] == "gfx950"
+
+
+def test_publish_target_amd_kernels(tmp_path):
+    """AMD's AITER kernels go to AMD's organisation from the hf-amd environment, unless the
+    hub_org input names a test organisation; community kernels keep HUB_ORG and theirs.
+    """
+    add_kernel(tmp_path, "aiter-hip-alpha", org="amd")
+    add_kernel(tmp_path, "beta")
+    t = publish_target.target(
+        tmp_path, "aiter-hip-alpha", "", default_org="rocm-community"
+    )
+    assert (t["repo-id"], t["upload-env"]) == ("amd/aiter-hip-alpha", "hf-amd")
+    t = publish_target.target(tmp_path, "aiter-hip-alpha", "rocm-kernels-test")
+    assert t["repo-id"] == "rocm-kernels-test/aiter-hip-alpha"
+    t = publish_target.target(tmp_path, "beta", "", default_org="rocm-community")
+    assert (t["repo-id"], t["upload-env"]) == (
+        "rocm-community/beta",
+        "hf-rocm-community",
+    )
+    with pytest.raises(ValueError, match="reserved"):
+        publish_target.target(tmp_path, "beta", "amd")
 
 
 def test_publish_target_needs_a_ci_gpu(tmp_path):
@@ -229,12 +268,21 @@ def test_publish_gate_cli(tmp_path, capsys):
 
 
 def test_publish_gate_checks_the_upload_environment():
-    """The gate reads the environment the upload job waits in."""
+    """The gate reads the environment the upload job waits in: the one publish_target
+    names for the kernel (hf-rocm-community, or hf-amd for AMD's AITER kernels)."""
     text = (WORKFLOWS / "publish.yml").read_text()
     upload = job_blocks(text)["upload"]
-    name = re.search(r"^    environment:\n      name: (\S+)$", upload, re.M)
-    assert name and name.group(1) == publish_gate.ENVIRONMENT
-    assert f"/environments/{publish_gate.ENVIRONMENT}" in job_blocks(text)["target"]
+    target = job_blocks(text)["target"]
+    name = re.search(r"^    environment:\n      name: (\S+.*)$", upload, re.M)
+    assert name and name.group(1) == "${{ needs.target.outputs.upload-env }}"
+    assert "upload-env: ${{ steps.target.outputs.upload-env }}" in target
+    assert '/environments/$UPLOAD_ENVIRONMENT"' in target
+    assert '--environment "$UPLOAD_ENVIRONMENT"' in target
+    # the gate runs after the target is resolved
+    assert target.index("id: target") < target.index(
+        "Check the approval gate is in place"
+    )
+    assert publish_target.COMMUNITY_ENVIRONMENT == publish_gate.ENVIRONMENT
 
 
 def test_publish_gate_other_environment(tmp_path):

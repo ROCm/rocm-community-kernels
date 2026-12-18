@@ -4,7 +4,8 @@
 > maintainers for policy and safety, built and tested on AMD GPUs by CI, and published
 > to the Hugging Face Hub on request, but they are **not supported by AMD**. See
 > [CONTRIBUTING.md](../CONTRIBUTING.md) and
-> [docs/COMMUNITY_POLICY.md](../docs/COMMUNITY_POLICY.md).
+> [docs/COMMUNITY_POLICY.md](../docs/COMMUNITY_POLICY.md). (AMD's `aiter-*` kernels, which
+> AMD generates and delivers, are supported the way AITER is; see "AMD's AITER kernels" there.)
 >
 > We cannot accept:
 >

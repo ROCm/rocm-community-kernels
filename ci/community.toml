@@ -16,9 +16,18 @@ reserved-orgs = ["amd", "amd-aiter"]
 # verified by AMD before they are delivered here, and never edited here by hand (a change is
 # made at the source and delivered again). A kernel directory with one of these prefixes may use
 # the reserved name and carry vendored AITER sources in <kernel>/aiter/, which must be exactly the
-# files its PROVENANCE.json lists from ROCm/aiter (scripts/check_provenance.py). The AMD
-# maintainers own them (CODEOWNERS), so only they approve changes to them.
+# files its PROVENANCE.json lists from ROCm/aiter (scripts/check_provenance.py). CODEOWNERS
+# gives them no owner of their own: like every pull request, a change to them needs an
+# approval from the AMD repository maintainers, and only their name marks them as AMD's.
 amd-kernel-prefixes = ["aiter-"]
+# AMD's AITER kernels are supported the way AITER is, so their card carries this instead of the
+# "not supported by AMD" notice: where to report problems.
+amd-card-notice = "https://github.com/ROCm/aiter/issues"
+# AMD's AITER kernels publish to AMD's own Hub organisation (their repo-id is amd/<name>), not to
+# hub-org, with a write token for it in the hf-amd environment (scripts/publish_target.py).
+amd-hub-org = "amd"
+# They may name a GitHub team (ORG/TEAM) in .github/kernel-maintainers.json, such as the AITER
+# team, so their support doesn't depend on one person.
 
 # Every kernel's CARD.md (the Hub page) must carry this notice; see
 # docs/CARD_TEMPLATE_COMMUNITY.md.

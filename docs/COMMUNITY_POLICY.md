@@ -43,8 +43,17 @@ in [ci/community.toml](../ci/community.toml)). They are the exception to the rul
   against ROCm/aiter (`scripts/check_provenance.py`).
 - They are never edited here. A change is made at the source and delivered again by a
   new pull request, so the formatting hooks skip them.
-- They follow every other rule: the community organisation, a card, maintainers, Kernel
-  CI, Hub staging and the publish approval.
+- They are supported the way AITER is, not as community kernels. Their card says to report
+  problems at [ROCm/aiter issues](https://github.com/ROCm/aiter/issues) (`amd-card-notice`)
+  instead of "not supported by AMD", and their maintainer in
+  `.github/kernel-maintainers.json` may be a team, such as `ROCm/team_aiter`, so support
+  doesn't depend on one person.
+- They publish to AMD's own Hub organisation (`amd/<name>`, `amd-hub-org`), not the
+  community one, from the `hf-amd` environment, which holds a write token for it and needs
+  an AMD maintainer's approval like `hf-rocm-community`.
+- They follow every other rule: a card, Kernel CI, Hub staging and the publish approval.
+- The inactive-kernel process ("Inactive kernels") doesn't apply to them: AMD maintains
+  them through AITER.
 
 ## Review
 
@@ -72,8 +81,10 @@ can publish into `amd/*`.
 ## Support
 
 Issues about a kernel are handled by its maintainers, in this repository. AMD makes no
-response-time commitment for community kernels. Every kernel's card says so (see
-[CARD_TEMPLATE_COMMUNITY.md](CARD_TEMPLATE_COMMUNITY.md)).
+response-time commitment for community kernels. Every community kernel's card says so (see
+[CARD_TEMPLATE_COMMUNITY.md](CARD_TEMPLATE_COMMUNITY.md)). AMD's AITER kernels are the
+exception: they are supported the way AITER is, through
+[ROCm/aiter issues](https://github.com/ROCm/aiter/issues), and their cards say so.
 
 ## Inactive kernels
 
@@ -85,7 +96,7 @@ its directory. Published versions are never deleted, so pinned
 ## Security and takedown
 
 Report vulnerabilities as described in [SECURITY.md](../SECURITY.md). The kernel's
-maintainers respond first. The steward can disable or unpublish a kernel when needed,
+maintainers respond first (for AMD's AITER kernels, the AITER team). The steward can disable or unpublish a kernel when needed,
 for example for a vulnerability, a licence problem, or malicious code.
 
 ## Promotion to an AMD kernel
