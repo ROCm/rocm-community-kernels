@@ -16,8 +16,9 @@ reserved-orgs = ["amd", "amd-aiter"]
 # verified by AMD before they are delivered here, and never edited here by hand (a change is
 # made at the source and delivered again). A kernel directory with one of these prefixes may use
 # the reserved name and carry vendored AITER sources in <kernel>/aiter/, which must be exactly the
-# files its PROVENANCE.json lists from ROCm/aiter (scripts/check_provenance.py). The AMD
-# maintainers own them (CODEOWNERS), so only they approve changes to them.
+# files its PROVENANCE.json lists from ROCm/aiter (scripts/check_provenance.py). CODEOWNERS
+# gives them no owner of their own: like every pull request, a change to them needs an
+# approval from the AMD repository maintainers, and only their name marks them as AMD's.
 amd-kernel-prefixes = ["aiter-"]
 # AMD's AITER kernels are supported the way AITER is, so their card carries this instead of the
 # "not supported by AMD" notice: where to report problems.
