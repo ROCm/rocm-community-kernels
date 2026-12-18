@@ -4,12 +4,15 @@
 # Builds the CI image (ci/docker/Dockerfile) and pushes it to the GitHub Container
 # Registry as ghcr.io/<owner>/rocm-community-kernels-ci, logged in with this job's
 # own temporary GITHUB_TOKEN: there is no registry key to create or store. Pull
-# requests only build it. Every push is tagged sha-<commit>; only main (and, until the
-# CI is merged into main, ci_setup, which also only takes reviewed pull requests) also
-# pushes `latest`, the tag the GPU jobs run (rocm-build-test.yml), so they only ever
-# use an image built from reviewed code. A push to another branch gives an image to
-# try on the MI350 before merging, by its sha- tag. The package must be public so the
-# MI350 runners can pull it without credentials (it contains nothing private).
+# requests only build it. Every push is tagged sha-<commit>, and main's also `latest`,
+# the newest image built from main. The GPU jobs, publishing's builds included, run
+# neither tag: rocm-build-test.yml pins the image by digest. A push from any branch
+# runs that branch's copy of this workflow, so it can move any tag; a digest names one
+# image, and changing the pin takes a reviewed pull request. To move the GPU jobs to a
+# new image, merge it, then put the digest this job's summary prints on main into
+# rocm-build-test.yml. A push to another branch gives an image to try on the MI350
+# before merging, by its sha- tag. The package must be public so the MI350 runners can
+# pull it without credentials (it contains nothing private).
 
 name: CI image
 
@@ -63,17 +66,20 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker push "$IMAGE:sha-$SHA"
           tags="sha-$SHA"
-          # ci_setup: until the CI is merged into main (see the header).
-          if [ "$REF" = refs/heads/main ] || [ "$REF" = refs/heads/ci_setup ]; then
+          # main only (see the header).
+          if [ "$REF" = refs/heads/main ]; then
             docker tag "$IMAGE:sha-$SHA" "$IMAGE:latest"
             docker push "$IMAGE:latest"
-            tags="$tags, latest (what the GPU jobs run)"
+            tags="$tags, latest"
           fi
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:sha-$SHA")
           docker logout ghcr.io
           {
             echo "### CI image pushed"
             echo "Tags: $tags"
+            echo
+            echo "The GPU jobs run the image pinned in rocm-build-test.yml. To run this one,"
+            echo "set IMAGE there, in a pull request, to:"
             echo '```'
             echo "$digest"
             echo '```'

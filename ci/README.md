@@ -12,7 +12,7 @@ The CI itself:
 | [`kernel-ci.yml`](../.github/workflows/kernel-ci.yml) | every pull request      | the CI scripts' unit tests, and `scripts/kernel_ci.py` for each changed kernel: validate, then build one variant and run the `kernels_ci` tests on the MI350 ([`rocm-build-test.yml`](../.github/workflows/rocm-build-test.yml)) |
 | [`stage.yml`](../.github/workflows/stage.yml)         | on request, from `main` | for one pull request's kernel: build the ROCm 7.1 variants, approval, upload privately to the staging organisation, then `get_kernel()` from there and test; reports "Hub staging (<kernel>)" and a comment on the pull request  |
 | [`publish.yml`](../.github/workflows/publish.yml)     | on request, from `main` | build the ROCm 7.1 variants and test them, approval, sign and upload, then `get_kernel()` from the Hub and test again                                                                                                            |
-| [`ci-image.yml`](../.github/workflows/ci-image.yml)   | changes to `ci/docker/` | build the CI image; from `main` (and `ci_setup` until the CI is merged into `main`), push it as `latest`, the tag the GPU jobs run                                                                                               |
+| [`ci-image.yml`](../.github/workflows/ci-image.yml)   | changes to `ci/docker/` | build the CI image and push it; the GPU jobs run the one whose digest `rocm-build-test.yml` pins                                                                                                                                 |
 | [`nix-fmt.yml`](../.github/workflows/nix-fmt.yml)     | changes to `.nix` files | `nix fmt` check                                                                                                                                                                                                                  |
 
 Run the pull request stages locally (Nix and an AMD GPU for build and test):
@@ -42,7 +42,9 @@ In this order, before `HF_TOKEN` exists anywhere and before `publish.yml` reache
    secret. The `download` job, which isn't in the environment, uses it.
 1. Set the repository variables `HUB_ORG` (the organisation to publish to) and
    `CI_USER_IMAGE` (a ROCm PyTorch image whose Torch and ROCm versions match a variant
-   the build makes).
+   the build makes). Give the image by digest (`<image>@sha256:<digest>`), not by tag:
+   whoever pushes a tag can move it, and the published kernels are tested in this
+   image.
 
 ### Staging
 

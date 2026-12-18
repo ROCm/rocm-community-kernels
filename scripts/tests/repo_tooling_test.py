@@ -384,7 +384,8 @@ def test_gpu_jobs_run_in_the_ci_image():
     """Jobs on the GPU runners start a CI image themselves (`docker run`, not
     `container:`, so actions run on the runner with its own Node), with the GPU
     devices passed in, remove it at the end, and get no secrets: pull request code
-    runs on those runners."""
+    runs on those runners. The CI image is pinned by digest: any branch's push can
+    move a tag, and publishing builds in this image."""
     gpu_jobs = 0
     for wf in sorted(WORKFLOWS.glob("*.yml")):
         for job, block in job_blocks(wf.read_text()).items():
@@ -398,8 +399,8 @@ def test_gpu_jobs_run_in_the_ci_image():
                 r"^    container:", block, re.M
             ), f"{where}: uses container:"
             image = (
-                r"^          IMAGE: (ghcr\.io/rocm/rocm-community-kernels-ci:latest"
-                r"|\$\{\{ vars\.CI_USER_IMAGE )"
+                r"^          IMAGE: (ghcr\.io/rocm/rocm-community-kernels-ci"
+                r"@sha256:[0-9a-f]{64}$|\$\{\{ vars\.CI_USER_IMAGE )"
             )
             assert re.search(image, block, re.M), f"{where}: not a known image"
             # Join shell continuation lines, so the command is one line.
