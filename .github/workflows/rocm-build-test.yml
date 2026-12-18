@@ -25,9 +25,11 @@
 # actions inside the image with a Node the runner mounts at /__e, which fails when
 # that mount lacks the Node version an action needs.) The image is
 # ci/docker/Dockerfile, which ci-image.yml builds and pushes to the GitHub Container
-# Registry. The job pulls its `latest` tag, which only main pushes (and ci_setup, until
-# the CI is merged into main), so the image is always one built from reviewed code;
-# the job prints the commit it was built from.
+# Registry. The job runs it by digest, pinned below, not by a tag: any branch's push can
+# move a tag, a digest names one image. Publishing and staging run main's copy of this
+# file, so the image a release is built in only changes through a reviewed pull
+# request. To update it, use the digest in the summary of ci-image.yml's run on main;
+# the job prints the commit the image was built from.
 # The image provides:
 #
 #   - Python 3.12 as `python` and `python3`; git and curl;
@@ -133,7 +135,8 @@ jobs:
       # flakes, are told to trust the workspace the runner's user checked out.
       - name: Start the CI container
         env:
-          IMAGE: ghcr.io/rocm/rocm-community-kernels-ci:latest # zizmor: ignore[unpinned-images] only reviewed branches push latest
+          # Built from main at 159a9935b70c (#20); see the header.
+          IMAGE: ghcr.io/rocm/rocm-community-kernels-ci@sha256:8968b5050e911def1009ef1d36fb2c181d3dd7c45e6962279ccf1d22024d4042
           KERNEL: ${{ inputs.kernel }}
           ARCH: ${{ inputs.arch }}
         run: |
