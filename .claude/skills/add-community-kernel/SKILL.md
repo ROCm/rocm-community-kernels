@@ -62,7 +62,8 @@ or `<package>_hip/`):
 ```text
 my-kernel/
 ├── build.toml                 name, version, licence, repo id, sources, rocm-archs
-├── flake.nix                  pins kernel-builder; run `nix flake lock` to create flake.lock
+├── flake.nix                  pins kernel-builder; edit only the description, then run
+│                              `nix flake lock` and commit flake.lock
 ├── CARD.md                    the Hub page; keeps the "not supported by AMD" notice
 ├── README.md
 ├── LICENSE

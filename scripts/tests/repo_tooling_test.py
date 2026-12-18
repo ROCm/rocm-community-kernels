@@ -390,6 +390,20 @@ def test_kernel_builder_is_pinned():
         assert "github:huggingface/kernels#" not in f.read_text(), f.name
 
 
+def test_workflow_nix_runs_use_the_lock_as_it_is():
+    """The upload runs kernel-builder with the Hub write token: from the repository's
+    flake.lock as committed, never locked afresh from flake.nix."""
+    runs = []
+    for wf in sorted(WORKFLOWS.glob("*.yml")):
+        text = re.sub(r"\\\n\s*", " ", wf.read_text())
+        runs += [
+            (wf.name, l) for l in text.splitlines() if re.search(r"\bnix run\b", l)
+        ]
+    assert runs, "no nix run found in the workflows"
+    for name, line in runs:
+        assert "--no-update-lock-file" in line.split(), f"{name}: {line.strip()}"
+
+
 def test_every_workflow_upload_is_private():
     """kernel-builder creates public repositories unless told otherwise."""
     uploads = []

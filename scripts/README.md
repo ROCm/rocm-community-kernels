@@ -76,7 +76,8 @@ Reports errors and warnings for each kernel; exits 1 if there's an error.
   organisations, no AITER code; the card says "not supported by AMD"; `rocm-archs` is
   listed (Triton kernels too, as `rocm_archs` in `[torch-noarch]`, the form
   kernel-builder reads there) and includes at least one GPU in `[ci-runners]`; a
-  `LICENSE` file (warning only).
+  `LICENSE` file (warning only); `flake.nix` is the template's, and the committed
+  `flake.lock` locks exactly the kernel-builder the repository's `flake.lock` pins.
 
 ```bash
 python3 scripts/check_wrapping.py --community <kernel>

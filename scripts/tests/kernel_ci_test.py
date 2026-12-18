@@ -1,4 +1,5 @@
 import ast
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import kernel_ci  # noqa: E402
+from check_wrapping_test import TEMPLATE_FLAKE, kernel_lock  # noqa: E402
 from check_wrapping import KernelInfo  # noqa: E402
 
 
@@ -60,12 +62,8 @@ def test_kfd_gfx_names(tmp_path):
 
 
 NOARCH_KERNEL = {
-    "flake.nix": "{}\n",
-    "flake.lock": (
-        '{"nodes": {"kernel-builder": {"locked": {"type": "github", '
-        '"owner": "huggingface", "repo": "kernels"}}, '
-        '"root": {"inputs": {"kernel-builder": "kernel-builder"}}}, "root": "root"}\n'
-    ),
+    "flake.nix": TEMPLATE_FLAKE,
+    "flake.lock": json.dumps(kernel_lock()),
     "build.toml": (
         '[general]\nname = "demo"\nversion = 1\nedition = 6\nlicense = "MIT"\n'
         'backends = ["rocm"]\n\n[general.hub]\nrepo-id = "rocm-community/demo"\n\n'
@@ -548,10 +546,11 @@ def test_ci_test_prefers_a_built_cached_variant(tmp_path, monkeypatch):
     )
 
 
-def test_kernel_nix_commands_use_the_lock_as_it_is():
-    """Every `nix build` and `nix eval` of a kernel passes LOCKED
-    (--no-update-lock-file), so the flake.lock check_wrapping.py checks is the
-    toolchain that's built: a flake.nix asking for something else fails."""
+def test_nix_commands_use_the_lock_as_it_is():
+    """Every `nix build`, `nix eval` and `nix run` passes LOCKED
+    (--no-update-lock-file), the kernel's and the repository's kernel-builder alike,
+    so the flake.lock check_wrapping.py checks is the toolchain that's built: a
+    flake.nix asking for something else fails."""
     assert kernel_ci.LOCKED == ["--no-update-lock-file"]
     tree = ast.parse(Path(kernel_ci.__file__).read_text())
     commands = [
@@ -560,9 +559,9 @@ def test_kernel_nix_commands_use_the_lock_as_it_is():
         if isinstance(node, ast.List)
         and len(node.elts) >= 2
         and [getattr(e, "value", None) for e in node.elts[:2]]
-        in (["nix", "build"], ["nix", "eval"])
+        in (["nix", "build"], ["nix", "eval"], ["nix", "run"])
     ]
-    assert len(commands) == 5
+    assert len(commands) == 6
     for cmd in commands:
         assert any(
             isinstance(e, ast.Starred) and getattr(e.value, "id", "") == "LOCKED"

@@ -50,11 +50,11 @@ import kernel_api  # noqa: E402
 STAGES = ["validate", "build", "test"]
 # The kernel-builder CLI pinned by the repository's flake.lock, not whatever is on the
 # kernels default branch. (Builds use each kernel's own flake.lock.)
-KERNEL_BUILDER = ["nix", "run", "-L", f"{REPO_ROOT}#kernel-builder", "--"]
-# Every Nix command in a kernel's directory uses its flake.lock as committed: when
-# flake.nix asks for something the lock doesn't hold, Nix fails rather than lock it
-# afresh, so the toolchain check_wrapping.py checks in flake.lock is the one built.
+# Every Nix command uses the flake.lock as committed, the repository's and each
+# kernel's: when flake.nix asks for something the lock doesn't hold, Nix fails rather
+# than lock it afresh, so the toolchain check_wrapping.py checks is the one built.
 LOCKED = ["--no-update-lock-file"]
+KERNEL_BUILDER = ["nix", "run", "-L", *LOCKED, f"{REPO_ROOT}#kernel-builder", "--"]
 SECRETS = ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_HUB_TOKEN")
 BUILD_CONCURRENCY = REPO_ROOT / "build-concurrency.json"
 # Hugging Face's binary cache holds the PyTorch x ROCm toolchains kernel-builder uses;

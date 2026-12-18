@@ -231,12 +231,12 @@ jobs:
         # kernel-builder from the repository's flake.lock: it runs with the write token.
         run: |
           cd "$KERNEL"
-          nix run -L "$GITHUB_WORKSPACE#kernel-builder" -- upload \
+          nix run -L --no-update-lock-file "$GITHUB_WORKSPACE#kernel-builder" -- upload \
             --repo-type kernel --repo-id "$REPO_ID" --branch "$BRANCH" --private \
             --output-json "$RUNNER_TEMP/upload.json"
           # Version-1 kernels without an explicit branch also go to main.
           if [ "$ALSO_MAIN" = "true" ]; then
-            nix run -L "$GITHUB_WORKSPACE#kernel-builder" -- upload \
+            nix run -L --no-update-lock-file "$GITHUB_WORKSPACE#kernel-builder" -- upload \
               --repo-type kernel --repo-id "$REPO_ID" --branch main --private \
               --output-json "$RUNNER_TEMP/upload-main.json"
           fi
